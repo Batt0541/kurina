@@ -1,0 +1,12 @@
+KURINA v0.6 — GENERAL MEDIA INTELLIGENCE
+========================================
+
+• Generalised understanding to TV Series and Movies.
+• Original-language audio is required across media; Anime and General policies determine preferred/optional roles.
+• General media no longer receives anime-specific missing French/subtitle penalties.
+• Added common non-MKV source discovery with canonical MKV output.
+• Added TheTVDB movie matching, metadata-derived policy, assessment, remux and verification path.
+• Added provider-date fail-safe: locally present confidently identified listed episodes remain valid despite stale/future TVDB dates; unseen future episodes remain excluded from missing calculations.
+• Assessment Report v2 aligns hierarchy/visual grammar with Source Fusion and exposes the active policy and provider-date evidence.
+• Existing v0.5.x source-lineage, regional-language, TVDB-order and additive-output safety remain regression-protected.
+• Protected processing core unchanged.

@@ -1,0 +1,13 @@
+KURINA v0.6.1.3 — MOVIE ID RECOVERY HOTFIX
+
+Fixes
+- No-match movie identity screen now accepts a TheTVDB movie ID directly (for example, 370) instead of requiring the user to type M first.
+- Keeps M as an explicit manual-ID option for discoverability.
+- Replaces invalid yellow() calls in the movie recovery path with Kurina's existing orange() status helper.
+- A failed automatic TVDB search can now recover cleanly through exact movie-ID lookup and confirmation without aborting the batch.
+
+Validation
+- Added regression for direct TVDB ID entry at the no-match screen using Ponyo (TVDB 370).
+- Added regression ensuring no undefined yellow() colour helper remains.
+- Full automated suite: 52 tests passing.
+- Protected remux/validation core remains unchanged.

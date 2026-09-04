@@ -1,0 +1,8 @@
+KURINA v0.6.1.2 — MOVIE SEARCH PLAUSIBILITY HOTFIX
+
+• TVDB fuzzy search rows no longer count as a successful identity search unless Kurina finds a plausible title match.
+• Year-constrained movie searches automatically retry title-only when the returned rows are only fuzzy noise.
+• Implausible provider results are never shown as user choices.
+• Added manual TVDB Movie ID fallback when no confident search result exists.
+• Added Ponyo regression using the exact noisy candidates observed in the real Ghibli test.
+• Protected remux/validation core unchanged.

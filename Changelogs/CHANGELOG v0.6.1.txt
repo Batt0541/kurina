@@ -1,0 +1,25 @@
+KURINA v0.6.1 — MOVIE IDENTITY INTELLIGENCE
+===========================================
+
+Movie identity
+• Request English-facing TheTVDB movie search presentation and retrieve a wider candidate pool.
+• Rank candidates locally using normalised titles, translated names, aliases and filename year evidence.
+• Auto-select one unique high-confidence identity; keep same-title remake/adaptation ambiguity reviewable.
+• Suppress unrelated fuzzy candidates from the primary choice list.
+• Prefer English-facing movie titles for Kurina library/output/report naming while retaining the provider-native title as metadata evidence.
+
+Policy
+• Preserve literal Anime genre evidence.
+• Also classify Japanese Animation titles and Japanese Studio Ghibli titles as Anime when TVDB does not expose a literal Anime genre.
+
+Workflow resilience
+• Show Searching TheTVDB / Loading movie metadata / Inspecting media tracks stages.
+• Isolate each movie behind a recovery boundary so one lookup/inspection failure is reported and the collection continues.
+
+Reports
+• Replace the standalone minimal movie HTML with the shared Kurina assessment visual hierarchy inspired by Source Fusion: compact verdict, policy/context cards, actionable issue cards, track map and progressive technical evidence.
+
+Regression
+• 47 automated tests pass.
+• Existing v0.5.x/v0.6 safety, episode-order, source-lineage, regional-language, additive-output and provider-date regressions remain green.
+• Protected mkvmerge command construction, output validation and atomic processing functions remain unchanged.

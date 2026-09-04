@@ -1,0 +1,161 @@
+
+SERIES IDENTITY EVIDENCE (v0.6.2.1)
+- Explicit series title/year in episodic filenames is now the strongest local identity evidence.
+- Batch consensus (for example Sugar (2024) in 8/8 filenames) outranks folder/release context.
+- Season/release aliases no longer participate in series identity detection.
+- Generic folders such as Season 2, Downloads, Mega and Media cannot become the series identity.
+- When filenames are generic, Kurina walks upward to the nearest meaningful series folder.
+- Unique exact TheTVDB title + year matches can resolve automatically.
+- If still unresolved, Kurina prompts for the series name rather than guessing from unrelated profiles.
+
+KURINA v0.6.2 — SERIES IDENTITY EVIDENCE TEST BUILD
+====================================================
+
+Kurina is a macOS-first local media-library intelligence, quality and normalisation system.
+v0.6 expands the validated episodic/anime foundation into policy-driven general TV and movie media
+without weakening the anime rules already proven in v0.5.x.
+
+
+WHAT CHANGED IN v0.6.2
+----------------------
+• Series identity now uses explicit filename title/year evidence before folder or configured-profile context.
+• Repeated filename evidence is fused across the selected batch; e.g. Sugar (2024) in 8/8 filenames becomes very-high-confidence local identity evidence.
+• Season/release aliases are no longer allowed to identify a series. They remain available only after identity for episode mapping.
+• Generic containers such as Season 2, Downloads, Mega and Media are skipped as identity evidence.
+• When filenames are generic, Kurina walks upward to the nearest meaningful series folder.
+• One unique exact TheTVDB title+year match may be accepted automatically.
+• If identity remains uncertain, Kurina prompts for the series name rather than guessing an unrelated configured show.
+
+WHAT CHANGED IN v0.6.1
+----------------------
+• Movie search asks TheTVDB for a wider English candidate set and ranks results locally by title aliases plus filename year instead of displaying raw provider order.
+• One unique high-confidence movie identity is accepted automatically; unrelated single results are not.
+• Ambiguous same-title remakes/adaptations remain reviewable rather than being auto-selected.
+• English-facing titles are preferred for library names, output paths and reports while provider-native titles remain metadata evidence.
+• Japanese animated movies are classified as Anime when provider evidence says Anime, Japanese+Animation, or Japanese+Studio Ghibli.
+• Each movie exposes Search → Metadata → Inspect stages and has an isolated recovery boundary so one failure cannot derail the collection.
+• Movie assessment HTML now uses the shared Kurina/Source-Fusion-aligned hierarchy: verdict, policy/context cards, actionable issues, track map and progressively disclosed technical evidence.
+
+WHAT CHANGED IN v0.6
+--------------------
+• Media is understood before quality policy is applied: TV Series vs Movie, original language, then Anime vs General policy.
+• The title's original-language audio is REQUIRED for every policy.
+• Anime keeps the richer existing multilingual audio/subtitle rules.
+• General media requires original audio; additional supported audio/subtitles are optional and retained when present.
+• Common source containers beyond MKV are discovered (MP4/M4V/MOV/WebM/AVI/MPG/MPEG/TS/M2TS) and can be normalised into canonical MKV output through MKVToolNix.
+• Movie folders can be matched to TheTVDB movie records, assessed with the appropriate policy, remuxed and verified using the same protected processing core.
+• Provider air dates are advisory when strong local identity evidence exists: a locally present file that maps confidently to a listed TVDB episode counts as valid even when TVDB incorrectly marks it future/unreleased.
+• Unseen future episodes remain excluded from missing-content calculations.
+• Assessment HTML now exposes the active media policy, required original audio, provider-date conflicts as informational evidence, and uses the compact card/pill/progressive-disclosure visual language established by Source Fusion.
+
+CORE SAFETY
+-----------
+• Original sources remain recoverable and normal processing never mutates mounted NAS/SMB media.
+• Partial managed-output batches are additive; one batch may not remove a different existing episode.
+• Stable episode identity remains separate from SxxEyy/order presentation.
+• The validated mkvmerge command, output validation and atomic processing core remain regression-protected.
+
+CANONICAL MAIN AREAS
+--------------------
+1 — Remux
+2 — Assess
+3 — Reports
+4 — Settings
+5 — Exit
+
+DEFAULT OUTPUT
+--------------
+Series:
+  ~/Downloads/Kurina Output/<Series>/Season N - <Season Name>/<Series> sXXeYY - <Title>.mkv
+  (falls back to Season XX when the selected TVDB order has no meaningful season name)
+
+Movies:
+  ~/Downloads/Kurina Output/<Movie> (<Year>)/<Movie> (<Year>).mkv
+
+FIRST v0.6 ACCEPTANCE TESTS
+---------------------------
+• Adults: assess the full 16-file collection. Any locally present episode that maps to a listed TVDB
+  episode must count as valid even if the cached provider airdate is wrong. Missing French/subtitles
+  must not penalise a General-policy English-original series.
+• Miyazaki movie: Kurina should identify Movie + Anime + Japanese original, require Japanese audio,
+  retain desired available tracks, and create canonical MKV output.
+• General English-language movie: English original audio is required; subtitles are optional.
+
+Everything below remains historical context from the v0.5.x foundation.
+
+
+Kurina is a macOS-first media-library intelligence and preparation system for episodic media.
+v0.5 preserves the validated v0.4.4.1 behaviour while reorganising the internals so the same
+engine can later support Source Fusion and a native macOS interface.
+
+CANONICAL MAIN AREAS
+--------------------
+1 — Remux      Prepare downloaded/source media
+2 — Assess     Check a file, selected batch, season or full series library
+3 — Reports    Review assessments and processing history
+4 — Settings   Metadata, output and naming
+
+WHAT CHANGED IN v0.5
+--------------------
+• Real modular kurina/ package: domain, services, adapters, storage, UI and engine boundary.
+• SQLite state at ~/Library/Application Support/Kurina/Kurina.db.
+• Persistent Remux/Assess session records and assessment/action history.
+• Canonical application lifecycle: Scan → Assess → Plan → Execute → Verify.
+• The proven MKVToolNix processing core remains isolated behind an adapter.
+• Episode order is a per-series property rather than an accidental filename assumption.
+• Stable TVDB episode identity is separated from the chosen SxxEyy representation.
+• TheTVDB metadata refresh can cache multiple available episode orders.
+• Named/flexible TVDB orders are discovered from the series' season records when the generic order endpoint cannot expose them directly.
+• Episode order defaults to Auto (TheTVDB normal/default order) for every series.
+• Manual override now lives under Settings → Metadata Library → Select TVDB episode order.
+• The order picker always allows Refresh / discover, so newly available Story/Streaming/etc. orders can be fetched without leaving the selector.
+• After a successful remux initiated from Assessment, Kurina verifies the new Kurina Output
+  automatically instead of asking you to reassess an unchanged source folder.
+• Contextual actions use explicit operation wording such as Remux, Fix filename, or Copy.
+• Audio ambiguity is analysed across the whole batch before per-file candidate patterns.
+• Complete audio source families are surfaced first with episode coverage; one choice can apply across differing episode patterns.
+• Partial audio sources remain available behind progressive disclosure with an orange consistency warning.
+• Spanish/Portuguese regional variants can be inferred from track names when the source only uses base `es` / `pt` tags.
+
+DATA & SAFETY
+-------------
+Durable state stays under ~/Library/Application Support/Kurina/ so replacing this version folder
+does not erase metadata, reports, profiles, settings or history.
+
+Original media is preserved by normal processing. Mounted NAS/SMB media remains read-only by
+default and processed media is written to the configured local Kurina Output.
+
+DEFAULT OUTPUT
+--------------
+~/Downloads/Kurina Output/<Series>/Season XX/<Series> sXXeXX - <Episode Title>.mkv
+
+FIRST TEST RECOMMENDATION
+-------------------------
+For Dragon Ball, re-run the same Remux preflight and confirm Kurina presents the two batch-consistent
+FUNi source families once, with BLT/Harmony Gold behind partial alternatives.
+For Naruto, the plain Spanish track should now win automatically over a same-tag `Spanish (Latin America)` track.
+
+The existing manual TVDB order workflow remains available.
+For One Piece, leave Auto unless you want a different TVDB representation. To test Streaming Order:
+  Settings → Metadata Library → Select TVDB episode order → One Piece
+  → R — Refresh / discover TVDB episode orders
+  → Streaming Order
+Then Remux the absolute-numbered source. Stable TVDB episode identity remains unchanged; only SxxEyy representation, season folders and naming use the selected order.
+
+v0.5.4.1 SAFETY HOTFIX
+-----------------
+• Audio source families can contain compatible variants: e.g. 2009 + 2010 FUNi Remastered are one family when they complement rather than conflict.
+• A complete family choice is remembered per series/language and reused on later batches when it remains consistently available.
+• Settings → Series Preferences lets you inspect/forget remembered audio-source choices.
+• TVDB season names from the selected episode order are used for new output folders when available:
+  Dragon Ball/Season 1 - Emperor Pilaf Saga/...
+• Existing managed season folders are never silently renamed; unnamed metadata safely falls back to Season 01.
+
+
+
+v0.5.4.1 ADDITIVE OUTPUT SAFETY
+• Partial batches targeting the same TVDB season reuse the existing managed season container.
+• Existing sibling episodes are never valid replacement targets for a different episode identity.
+• Absolute-identity collisions are blocked before replacement.
+• Processing watches the pre-existing managed episode set and stops if an untargeted sibling disappears.
+• No existing season folder is deleted, replaced, or silently renamed.

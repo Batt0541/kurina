@@ -1,0 +1,28 @@
+MEDIA AUTOMATOR v0.4.2 — EXISTING LIBRARY HEALTH
+================================================
+
+NEW
+- Main Menu option: Assess existing library (read-only).
+- Folder-first automatic series/profile detection.
+- Uses the cached official TheTVDB order as the expected episode catalogue.
+- Core health states: COMPLETE / INCOMPLETE / MISSING / REVIEW.
+- Missing preferred tracks remain INCOMPLETE; missing required tracks remain REVIEW.
+- Duplicate files for one expected episode become one REVIEW episode in health totals.
+- Future/unreleased episodes with a known future TVDB air date are excluded from MISSING.
+- Season 0 / specials are excluded from the core numbered-series completeness count.
+- NORMALISATION NEEDED is tracked separately from source-hunting quality.
+- Full LIBRARY_HEALTH report plus concise NEEDS_ATTENTION hunting list.
+- Persistent per-library assessment state under ~/Library/Application Support/Media Automator/Library State/.
+- Later assessments report status changes (for example MISSING → COMPLETE).
+- Mounted SMB/NAS libraries are explicitly read-only during assessment. No media, tags or hidden state files are written to the selected share.
+
+UNCHANGED
+- v0.4.1.3 remux/track-selection logic.
+- INCOMPLETE remux behaviour and grey Finder tag.
+- Safe replace / keep-both processing.
+- FIXED-library audit.
+- TheTVDB metadata download/cache workflow.
+- Bleach TYBW Season-17 aliases.
+
+SAFETY
+Existing Library Assessment never remuxes, renames, deletes, moves, tags or writes into the selected library. Reports are stored with the app; persistent comparison state is stored locally in macOS Application Support.

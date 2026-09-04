@@ -1,0 +1,215 @@
+{
+  "profile_version": 5,
+  "original_language": "ja",
+  "titles": {
+    "required": true,
+    "csv": "data/bleach_titles.csv"
+  },
+  "audio": {
+    "order": [
+      "ja",
+      "en",
+      "fr",
+      "es",
+      "it",
+      "pt"
+    ],
+    "required": [
+      "ja"
+    ],
+    "optional": [
+      "es",
+      "it",
+      "pt"
+    ],
+    "preferred": [
+      "en",
+      "fr"
+    ]
+  },
+  "subtitles": {
+    "full_order": [
+      "en",
+      "fr",
+      "es",
+      "it",
+      "pt"
+    ],
+    "required_full": [],
+    "optional_full": [
+      "es",
+      "it",
+      "pt"
+    ],
+    "forced_order": [
+      "en",
+      "fr",
+      "es",
+      "it",
+      "pt"
+    ],
+    "optional_forced": [
+      "en",
+      "fr",
+      "es",
+      "it",
+      "pt"
+    ],
+    "preferred_full": [
+      "en",
+      "fr"
+    ]
+  },
+  "regional_preferences": {
+    "es": [
+      "es-ES",
+      "es",
+      "es-419",
+      "es-MX",
+      "es-AR"
+    ],
+    "pt": [
+      "pt-PT",
+      "pt",
+      "pt-BR"
+    ],
+    "en": [
+      "en-GB",
+      "en",
+      "en-US"
+    ],
+    "fr": [
+      "fr-FR",
+      "fr",
+      "fr-CA"
+    ],
+    "it": [
+      "it-IT",
+      "it"
+    ],
+    "ja": [
+      "ja-JP",
+      "ja"
+    ]
+  },
+  "scoring": {
+    "source_default_audio_bonus": 35,
+    "source_default_subtitle_bonus": 40
+  },
+  "forced_keywords": [
+    "forced",
+    "sign/song",
+    "signs/song",
+    "signs/songs",
+    "signs & songs",
+    "signs and songs"
+  ],
+  "source_markers": {
+    "hs_regex": "(?i)(?:\\(|\\[|\\s)HS(?:\\)|\\]|\\s|$)"
+  },
+  "profile_name": "Bleach",
+  "show_name": "Bleach",
+  "metadata": {
+    "provider": "thetvdb",
+    "series_id": 74796,
+    "language": "eng",
+    "season_types": [
+      "official",
+      "dvd",
+      "absolute",
+      "alternate",
+      "alttwo",
+      "regional"
+    ],
+    "cache_file": "Metadata Cache/bleach.json",
+    "default_episode_order": "auto"
+  },
+  "output": {
+    "season_folder_pattern": "Season {season:02d}",
+    "filename_pattern": "{show} s{season:02d}e{episode:02d} - {title}.mkv",
+    "location": "central"
+  },
+  "episode_detection": {
+    "mode": "absolute",
+    "show_tokens": [
+      "bleach"
+    ],
+    "season_counts": [
+      20,
+      21,
+      22,
+      28,
+      18,
+      22,
+      20,
+      16,
+      22,
+      16,
+      7,
+      17,
+      36,
+      51,
+      26,
+      24,
+      50
+    ],
+    "max_absolute_episode": 416
+  },
+  "subtitle_name_rules": {
+    "en": [
+      {
+        "contains": "full subtitles",
+        "score": 120
+      },
+      {
+        "contains": "full subtitle",
+        "score": 120
+      }
+    ],
+    "fr": [
+      {
+        "contains": "lost108 + modif",
+        "score": 180
+      },
+      {
+        "contains": "lost108 modif",
+        "score": 180
+      },
+      {
+        "contains": "adn",
+        "score": -120
+      },
+      {
+        "contains": "lost108",
+        "score": -40
+      }
+    ]
+  },
+  "season_alias_rules": [
+    {
+      "name": "Thousand-Year Blood War",
+      "match_any": [
+        "thousand year blood war",
+        "tybw"
+      ],
+      "source_to_target": {
+        "1": {
+          "season": 17,
+          "episode_offset": 0
+        },
+        "2": {
+          "season": 17,
+          "episode_offset": 13
+        },
+        "3": {
+          "season": 17,
+          "episode_offset": 26
+        },
+        "4": {
+          "season": 17,
+          "episode_offset": 40
+        }
+      }
+    }
+  ]
+}

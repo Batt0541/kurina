@@ -1,0 +1,16 @@
+KURINA v0.6.1.1 — PONYO SEARCH HOTFIX
+============================================================
+
+FIXED
+• Removed language=eng from TheTVDB movie identity searches. In TVDB v4 this field restricts the entity's primary language; it does not request English display names.
+• Japanese-original movies such as Ponyo (2008) can therefore enter Kurina's candidate resolver.
+• Filename year is now passed to TheTVDB search when present.
+• If the provider returns no year-filtered results, Kurina retries the same movie search without the year before giving up.
+
+UNCHANGED
+• English-facing display-name normalisation remains after identity retrieval.
+• Movie ranking, ambiguity safety, Anime/General policy, remux, verification and output-preservation logic are unchanged.
+• Protected processing core remains regression-locked.
+
+VALIDATION
+• 48 automated tests pass, including TVDB ID 370 Ponyo search/ranking regressions.

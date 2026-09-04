@@ -1,0 +1,23 @@
+KURINA v0.5.1 — AUTO ORDER + SETTINGS STABILISATION
+
+WHY THIS PATCH EXISTS
+• v0.5.0 promoted One Piece Streaming Order to a required default before alternate-order retrieval had been validated.
+• A missing alternate order could therefore block an otherwise valid assessment.
+• Metadata Library displayed “5 — Back” but incorrectly handled “6”.
+
+CHANGES
+• Episode order now defaults to Auto for built-in and newly discovered series.
+• Auto resolves to TheTVDB's normal/default API representation (official / generally Aired Order).
+• Stable TVDB/absolute episode identity remains independent from SxxEyy output representation.
+• Alternate orders are optional per-series overrides, not prerequisites for assessment.
+• Assessment can temporarily fall back to Aired Order if an explicitly selected alternate order is unavailable.
+• Remux remains conservative: an explicitly selected alternate order must actually be available before Kurina writes output names.
+• One-time migration changes the v0.5.0 One Piece regional/Streaming default back to Auto without touching media.
+• Added alttwo as a TVDB alternate-order candidate; One Piece labels it Streaming Order when populated.
+• Episode-order settings always show Auto and only show alternate orders that contain cached episode data.
+• Fixed Metadata Library “5 — Back”.
+• Fixed Settings “6 — Back” routing as part of the same navigation regression.
+
+SAFETY
+• No source media is modified by the migration.
+• Protected mkvmerge command, validation and processing functions are unchanged.

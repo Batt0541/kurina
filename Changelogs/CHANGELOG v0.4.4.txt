@@ -1,0 +1,55 @@
+KURINA v0.4.4 — INTELLIGENCE & WORKFLOW
+=========================================
+
+SMARTER SUBTITLE ROLE DETECTION
+- Subtitle roles are no longer determined only from Forced flags and simple ties.
+- Evidence order is now:
+  1. explicit Matroska Forced metadata;
+  2. semantic track-name signals (Signs, Signs/Songs, Forced, Foreign Parts, Full Subs, Full Subtitles, Dialogue, SDH/CC);
+  3. subtitle-event density when names/flags remain inconclusive;
+  4. conservative human confirmation when evidence is still weak.
+- One Piece-style "Signs (jcraw)" + "Full Subs (jcraw)" is classified as forced/signs + full subtitles instead of an either/or ambiguity.
+- Event-density inference remains read-only and is only a secondary signal. If MKVToolNix cannot provide reliable evidence, Kurina falls back to REVIEW rather than guessing.
+- Absolute episode -> TVDB season mapping is authoritative for absolute-numbered anime releases; release/arc folders named "Season X" no longer create false season-mismatch blockers.
+
+ASSESSMENT SCOPE
+- Assess now asks what the selected folder means when scope is not already explicit:
+  - selected folder / downloaded batch;
+  - entire series library;
+  - TVDB season (when a season-like folder is selected).
+- Selected-batch assessment does not infer that episodes outside the folder are missing.
+- Season and whole-library scopes continue to report completeness against TheTVDB.
+- Reassess preserves the exact selected folder and scope.
+
+PERSISTENT ASSESSMENT SESSION
+- Opening the report no longer exits the Assess workflow.
+- Contextual actions remain available until Back to Main Menu is chosen.
+- Reassess uses the same target automatically.
+- Choose a different target is a separate explicit action.
+- Contextual actions appear only when relevant: naming fixes, ambiguity resolution, preparation of clean copies, report viewing, reassessment.
+
+HUMAN-FACING HTML REPORT
+- Assess now produces one primary self-contained HTML report.
+- Traffic-light status styling is subtle and accessible: PASS green, NEEDS WORK amber, CRITICAL red, always paired with text/symbols.
+- Actionable/repeated issues are surfaced near the top before long lists.
+- Episode details use collapsible sections with issue context beside the episode.
+- Long missing-episode lists are collapsed by default.
+- Technical Library Health / Needs Attention text files are still generated for debugging but are no longer the primary report.
+
+REPORT ORGANISATION
+- Persistent reports are organised per series:
+    ~/Library/Application Support/Kurina/Reports/<Series>/
+      Latest Assessment.html
+      Assessments/
+      Processing/
+      Technical/
+- Remux reports are grouped into one folder per run.
+- Assessment technical reports are grouped into one folder per run.
+- Older flat report files are moved into Reports/Legacy Reports on first v0.4.4 launch.
+- Reports -> Assessment reports now browses by series and opens the selected HTML report directly.
+
+SAFETY
+- Protected mkvmerge command construction, output validation and atomic processing functions remain unchanged from v0.4.3.
+- Existing network libraries remain read-only.
+- Source media remains protected.
+- Weak subtitle-role evidence still blocks/asks instead of silently discarding tracks.

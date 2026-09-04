@@ -1,0 +1,31 @@
+MEDIA AUTOMATOR v0.4.2.1 — TVDB DISCOVERY
+==========================================
+
+NEW
+- Assess Existing Library can now start from an unknown/unconfigured show folder.
+- If no profile is confidently detected, Media Automator proposes a TheTVDB search
+  using the selected folder name; the search can be edited before sending.
+- Search results show series name, year, primary language, status and TVDB ID.
+- Choosing a result creates a persistent generated profile in macOS Application Support.
+- The selected series official + absolute metadata is cached and assessment continues
+  immediately; no separate Metadata Library trip is required.
+- If a known profile exists but its metadata cache is missing, assessment offers to
+  fetch/cache it automatically.
+- Metadata Library → Update ONE series now lists current series plus:
+    S — Search TheTVDB and add another series
+- Generated profiles and metadata survive replacing/upgrading the Media Automator folder.
+
+GENERATED PROFILE BASELINE
+- TheTVDB original language becomes REQUIRED original audio when supported.
+- English and French audio remain PREFERRED (excluding whichever is original).
+- Spanish / Italian / Portuguese audio remain OPTIONAL.
+- Existing subtitle defaults from the generic profile template are retained.
+- If TheTVDB reports an original language this build cannot map automatically,
+  Media Automator asks the user instead of guessing.
+
+UNCHANGED
+- v0.4.1.3 remux/replacement/validation logic.
+- v0.4.2 read-only library-health assessment logic.
+- NAS/SMB assessment never modifies the selected library.
+
+Metadata provided by TheTVDB.

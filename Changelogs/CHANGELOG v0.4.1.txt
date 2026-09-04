@@ -1,0 +1,58 @@
+MEDIA AUTOMATOR v0.4.1 — INTELLIGENCE / INCOMPLETE WORKFLOW
+===========================================================
+
+New in v0.4.1
+-------------
+
+1. Automatic series profile detection
+   - Analyse / Remux now asks for the source folder first.
+   - Media Automator scores folder/file-name evidence against configured profiles.
+   - High-confidence matches are selected automatically.
+   - Low-confidence/ambiguous matches ask for confirmation or fall back to manual selection.
+   - Detection is conservative: the system does not silently guess a close match.
+
+2. HOLD replaced by INCOMPLETE for preferred-track gaps
+   - Profile track policy is now explicitly Required / Preferred / Optional.
+   - Required missing track => REVIEW (not automatically processed).
+   - Preferred missing track => INCOMPLETE (safe to process).
+   - Optional missing track => no warning.
+   - Existing profile keys from older releases remain readable for compatibility.
+
+3. INCOMPLETE files can be remuxed
+   - Batch processing now includes READY + INCOMPLETE.
+   - Missing preferred tracks are never fabricated.
+   - Validation checks the structure that can legitimately be built from the source.
+
+4. Persistent incomplete-state records
+   - Manifest schema upgraded to v2.
+   - New records store quality_status and missing_preferred.
+   - v0.4 schema-1 manifests are migrated in memory and preserved; processing history is not discarded.
+
+5. Finder visual marker
+   - Successfully processed INCOMPLETE outputs receive the Finder tag:
+       Media Automator — Incomplete
+     with a grey Finder colour where macOS supports it.
+   - Existing unrelated Finder tags are preserved.
+   - The manifest remains authoritative; Finder metadata is only a convenience.
+   - When a complete replacement is processed later, the Media Automator incomplete tag is removed.
+
+6. NAS / SMB source safety
+   - Mounted SMB/network sources are treated as read-only media sources by default.
+   - Media Automator never writes processed media back into the detected network source.
+   - New outputs go to:
+       ~/Downloads/Media Automator Output/<Show> - FIXED/
+   - Users can inspect outputs locally and manually copy them to the NAS if satisfied.
+   - Local source folders retain the v0.4 in-folder FIXED layout.
+
+7. Audit understands INCOMPLETE
+   - FIXED-library audit now distinguishes VALID from INCOMPLETE.
+   - INCOMPLETE outputs are structurally valid but still need a better source for one or more preferred tracks.
+
+Unchanged safety guarantees
+---------------------------
+- Original MKVs are never edited or overwritten.
+- mkvmerge stream-copy only; no video/audio re-encoding.
+- New output is built as .PARTIAL.mkv and validated before final naming/replacement.
+- REVIEW files are never automatically processed.
+- Existing-output replacement occurs only after the new file passes validation.
+- TYBW Season-17 aliases and v0.3.2 track-selection logic are unchanged.

@@ -1,0 +1,48 @@
+KURINA v0.5.3 — CONSISTENCY INTELLIGENCE
+========================================
+
+PURPOSE
+-------
+Reduce unnecessary user prompts by reasoning about a release as a coherent batch before resolving
+per-file audio ambiguity, while improving deterministic regional-language selection.
+
+CHANGES
+-------
+• Added semantic ES/PT regional inference when Matroska tracks share only the base language tag.
+  Examples:
+  - Spanish (Latin America) [es] is treated as es-419 for preference scoring.
+  - Spanish [es] remains generic es and therefore outranks es-419 under Kurina's configured policy.
+  - Portuguese (Brazil) [pt] is treated as pt-BR; plain pt remains preferred unless pt-PT is explicit/inferred.
+• Added batch-wide audio source-family analysis before exact ambiguity-pattern grouping.
+• Contributor tags, codec suffixes and incidental technical qualifiers no longer split an otherwise
+  stable audio source family; editorial distinctions such as Original vs Remastered remain separate.
+• Audio choices now show batch coverage (for example All 28 episodes vs 13/28 episodes).
+• When complete source families exist, partial sources are progressively disclosed behind
+  "Show partial alternatives" rather than competing equally in the primary decision list.
+• Selecting a complete source family once applies that preference across every episode where the
+  family has one confident match, even if the individual ambiguity candidate lists differ.
+• Selecting a partial source triggers an orange series-consistency warning before proceeding.
+• Explicit "Keep all normal <language> audio tracks" remains available.
+• Any unresolved/weak case falls back to the existing conservative exact-pattern resolver.
+
+REAL-WORLD REGRESSION SCENARIOS
+-------------------------------
+Dragon Ball report pattern:
+- Original FUNi source family: 28/28 ambiguous episodes
+- FUNi Remastered source family: 28/28
+- BLT Dub: 13/28
+- Harmony Gold Dub: 5/28
+Kurina now presents the two complete FUNi families first and can apply one choice to the whole batch.
+
+Naruto report pattern:
+- Spanish (Latin America) [es]
+- Spanish [es]
+Kurina now interprets the former as es-419 evidence and deterministically prefers the generic/European
+Spanish policy path rather than creating a false tie.
+
+SAFETY
+------
+• No changes to build_mkvmerge_command(), validate_output() or process_plan().
+• No source overwrite/network-write policy changes.
+• Source-family selection requires meaningful semantic names; generic names continue to use the
+  conservative ambiguity workflow.

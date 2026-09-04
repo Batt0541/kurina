@@ -1,0 +1,34 @@
+KURINA v0.5 — ARCHITECTURE FOUNDATION
+=====================================
+
+Architecture
+• Preserves v0.4.4.1 as behavioural reference while introducing a real modular kurina/ package.
+• Adds domain models, lifecycle/session services, infrastructure adapters and SQLite persistence.
+• Establishes Scan → Assess → Plan → Execute → Verify as the reusable application lifecycle.
+• Keeps the validated MKV processing core isolated behind an adapter rather than rewriting it.
+• Keeps the Terminal client replaceable by future interfaces.
+
+Persistence
+• Adds ~/Library/Application Support/Kurina/Kurina.db.
+• Persists series state, episode-order preference, sessions, assessments, actions and episode-order maps.
+• Imports legacy assessment-state knowledge conservatively without deleting legacy files.
+
+Episode ordering
+• Separates stable TVDB episode identity from SxxEyy representation.
+• Makes episode order explicit per series.
+• Metadata refresh can cache multiple available TVDB order types.
+• One Piece defaults to Streaming Order in new v0.5 series state; user can change the order in Settings.
+• Changing order does not silently rename/move existing source media.
+
+Workflow corrections
+• Post-remux flows automatically verify the newly created Kurina Output rather than reassessing an
+  unchanged source target.
+• Contextual actions use explicit operation wording (Remux, Fix filename, Copy) instead of generic
+  “Prepare clean copies” where the actual operation is known.
+
+Compatibility & safety
+• Canonical top-level IA remains Remux / Assess / Reports / Settings.
+• Existing Application Support data, caches, profiles, reports and legacy compatibility paths are retained.
+• NAS/SMB remains read-only by default.
+• Protected MKV command construction, processing and validation functions remain behaviourally frozen
+  against the v0.4.4.1 snapshot unless a separately approved change requires otherwise.

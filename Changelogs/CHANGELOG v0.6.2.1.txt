@@ -1,0 +1,19 @@
+KURINA v0.6.2.1 — EPISODIC LIBRARY NAMING BOUNDARY
+
+WHY
+The Sugar (2024) identity resolver correctly used the year to identify the 2024 TVDB series, but the provider disambiguation year leaked into Kurina's library-facing name and output filenames.
+
+CHANGES
+- Separate provider/search identity from episodic library display naming.
+- Generated series names strip a trailing parenthesised/bracketed disambiguation year for folders, reports and filenames.
+- Strong filename identity now passes its clean title (e.g. Sugar) into generated profile creation.
+- Existing generated profiles such as Sugar (2024) are normalised at display/output time; no profile recreation required.
+- Year-only legitimate titles such as 1923 are preserved.
+- Movie display naming is unchanged.
+
+CANONICAL EPISODE FORMAT
+<Series Name> sXXeXX - <Episode title>.mkv
+Example: Sugar s02e01 - Home Away from Home.mkv
+
+SAFETY
+No changes to build_mkvmerge_command(), validate_output(), or process_plan().

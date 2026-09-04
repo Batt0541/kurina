@@ -1,0 +1,161 @@
+v0.6.2.1 — Episodic Library Naming Boundary
+- Provider disambiguation year remains identity evidence but is removed from series library/output names.
+- Existing generated series profiles are compatible without recreation.
+
+v0.6.2 — Series Identity Evidence
+- Filename title/year consensus now outranks folder names and configured profile noise.
+- Season/release aliases are excluded from series identity scoring.
+- Meaningful folder fallback skips Season/Downloads/Mega-style containers.
+- Unique exact TVDB title/year matches may auto-resolve; unresolved identity prompts instead of guessing.
+- Regression: Sugar (2024) Season 2 cannot be misidentified as Dragon Ball Z.
+
+v0.6.1.3
+- Movie search plausibility hotfix.
+- Non-empty fuzzy TVDB rows no longer suppress broader title-only retry.
+- Implausible fuzzy results are hidden from selection UI.
+- Manual TVDB Movie ID fallback added.
+- 50 automated regressions pass.
+
+v0.6.1.1
+- Fixed TheTVDB movie search accidentally filtering results to English-primary-language titles.
+- Movie searches are now language-neutral; English naming remains a post-identification presentation step.
+- Uses filename year as a search filter with a safe no-year retry.
+- Adds Ponyo/Japanese-original movie search regressions.
+
+v0.6.1
+- Movie Identity Intelligence: wider English TheTVDB candidate retrieval plus local title/year/alias ranking.
+- Single high-confidence movie identities auto-select; same-title remakes/adaptations remain reviewable; unrelated fuzzy matches are suppressed.
+- English-facing movie titles now drive user display, report folders and managed output while provider-native titles are retained as metadata evidence.
+- Japanese animated titles receive Anime policy from combined Anime / Animation+Japanese / Studio Ghibli evidence rather than requiring a literal Anime genre tag.
+- Per-movie progress stages and recovery isolation make slow/failing lookups explicit and prevent one item from disrupting the collection.
+- Movie Assessment now uses the shared Source-Fusion-aligned report hierarchy with contextual cards, status pills, actionable issues, track map and progressive technical evidence.
+- 47 automated regression tests; protected processing core remains hash-identical.
+
+v0.6
+- General Media Intelligence: Series/Movie understanding and policy-driven assessment.
+- Original-language audio is required for every title; Anime preserves richer multilingual/subtitle preferences while General media treats other supported audio/subtitles as optional.
+- Source discovery now includes common non-MKV containers and normalises supported inputs into canonical MKV output.
+- Added TheTVDB movie identification/profile generation, movie assessment, remux and verification.
+- Added provider-date reconciliation: a locally present, confidently identified listed episode counts as valid even when TVDB incorrectly marks it future/unreleased; unseen future episodes remain excluded from missing calculations.
+- Assessment Report v2 exposes media policy and provider-date evidence and aligns its visual grammar with Source Fusion.
+- 40 automated regression tests; protected processing core remains hash-identical.
+
+v0.5.4.1
+- Additive Output Safety hotfix: partial batches merge into an existing managed season container instead of creating/replacing season-level state.
+- Added absolute-identity collision blocking before canonical replacement.
+- Added managed sibling preservation checks during batch processing.
+- Added regressions for two disjoint halves of the same season.
+
+v0.5.4
+- Source Lineage & Season Naming: semantic audio families can span chronological/technical variants; complete family choices persist per series and can be forgotten in Settings; selected TVDB order season names are used for new managed output folders when available; selected source lineage/variant provenance is recorded in the processing manifest.
+- Protected remux/validation/atomic-processing core remains unchanged.
+
+v0.5.3
+- Consistency Intelligence: batch-wide audio source-family analysis before per-file ambiguity grouping.
+- One source-family choice can now resolve differing candidate patterns across a release.
+- Complete sources are prioritised; partial sources show episode coverage and an orange consistency warning.
+- ES/PT regional identity can be inferred from track names when sources only use base `es` / `pt` tags.
+- Protected remux/validation/atomic-processing core remains unchanged.
+
+v0.5.2.1
+- Fix TVDB named flexible-order discovery when multiple human-facing orders share the raw `alternate` season type.
+- Preserves Story Order and Streaming Order (Alternate Order 2) as separate selectable mappings.
+- No changes to remux, validation or atomic processing logic.
+
+v0.5.2
+  Manual TVDB episode-order selection moved into Metadata Library; named/flexible order discovery now
+  reads TheTVDB season records and can fall back to season-by-season retrieval when a human-facing
+  order such as Streaming Order is not exposed by the generic series-order endpoint. Auto remains
+  the default. Stable TVDB episode identity is preserved while the selected order controls SxxEyy.
+
+v0.5.1
+  Stabilisation: episode-order Auto fallback, optional alternate-order overrides, One Piece v0.5 default migration, assessment fallback safety, Metadata Library Back fix.
+
+KURINA — VERSION HISTORY (formerly Media Automator)
+=================================
+
+v0.5
+  Architecture Foundation: modular kurina/ package; SQLite-backed persistent series/session/state;
+  reusable Scan → Assess → Plan → Execute → Verify lifecycle; isolated validated media engine;
+  explicit per-series episode order with stable TVDB episode identity; One Piece Streaming Order
+  default; automatic post-remux output verification; thinner canonical Remux / Assess / Reports /
+  Settings CLI.
+
+v0.4.4.1
+  Hotfix for v0.4.4 startup crash: corrected invalid Python f-string syntax in
+  the new HTML assessment report renderer. No remux, track-selection, metadata,
+  assessment-policy or safety behaviour changed.
+
+v0.4.4
+  Intelligence & Workflow: multi-signal subtitle-role inference (flags, semantic
+  names, optional event-density fallback); selected-batch vs season vs entire-library
+  assessment scope; persistent Assess session; same-target Reassess; contextual fix
+  actions; one human-facing HTML assessment report; series-first persistent report
+  organisation; long lists collapsed and actionable issues surfaced first.
+
+v0.4.3
+  Purpose-driven navigation (Remux / Assess / Reports / Settings); full-batch
+  preflight ambiguity resolution; apply-one-choice-to-similar-files; explicit
+  keep-both; single configurable local Kurina Output workspace; centralised
+  processing awareness; season-scoped assessment; contextual Assess → Fix
+  actions; safe naming-only rename/copy path; persistent Reports; custom naming
+  setting; subtle Terminal traffic-light status colours.
+
+v0.4.2.3
+  Quality-control reporting semantics: every present episode now receives PASS /
+  NEEDS WORK / CRITICAL; selection ambiguity is counted as NEEDS WORK rather than
+  a separate review verdict; completeness remains separate. Needs Attention and
+  terminal summaries use the same model. Historical changelogs moved into a
+  dedicated Changelogs folder.
+
+v0.4.2.2
+  First Kurina-branded build. Library Health separates series completeness, media
+  content quality and normalisation; recognised extras are ignored; TVDB/library
+  naming is separated; all metadata/profile/state storage is persistent under
+  ~/Library/Application Support/Kurina with non-destructive legacy migration.
+
+v0.4.2.1
+  On-demand TheTVDB series discovery for uncached folders; persistent generated
+  profiles/metadata in Application Support; assessment auto-fetches missing cache;
+  Metadata Library Update ONE can search/add a new series by name.
+
+v0.4.2
+  Read-only Existing Library Assessment: Complete / Incomplete / Missing / Review
+  health against released official TheTVDB episodes; future-airdate exclusion;
+  separate normalisation notes; Needs Attention hunting list; persistent local
+  assessment state in macOS Application Support; mounted SMB/NAS libraries remain untouched.
+
+v0.4.1.3
+  Folder-first automatic profile detection for FIXED-library Audit and Processing History.
+
+v0.4.1.2
+  Finder-tag hotfix: use macOS /usr/bin/xattr instead of optional Python os.getxattr;
+  Finder tag failures are non-fatal; correct grey colour index; preserve unrelated tags.
+
+v0.4.1.1
+  INCOMPLETE remux-entry hotfix and resilient post-task error handling.
+
+v0.4.1
+  Automatic profile detection; Required/Preferred/Optional policy; INCOMPLETE
+  processing and Finder tagging; manifest quality records; NAS/SMB sources write
+  processed outputs locally to Downloads instead of back to the network share.
+
+v0.4
+  Library-aware workflow: in-folder FIXED library, processing manifest,
+  PROCESSED state, audit, history, reprocessing conflict choices, persistent menu.
+
+v0.3.2
+  Bleach Thousand-Year Blood War release-season aliases into Season 17.
+
+v0.3.1
+  Safer handling of pre-existing Plex-named library copies.
+
+v0.3
+  TheTVDB metadata/cache, Keychain credentials, reusable profiles,
+  READY/HOLD/DONE/REVIEW workflow.
+
+v0.6.1.3 — Movie ID Recovery Hotfix
+- Direct numeric TVDB movie-ID recovery from no-match screen.
+- Fixed undefined yellow() movie-recovery crash.
+- 52 automated regressions passing.
+

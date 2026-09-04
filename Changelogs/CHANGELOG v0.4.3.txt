@@ -1,0 +1,46 @@
+KURINA v0.4.3
+==============
+
+PURPOSE-DRIVEN PRODUCT MODEL
+- Main navigation is now Remux / Assess / Reports / Settings.
+- FIXED-library Audit remains an internal capability and is no longer a top-level user task.
+- Metadata Library moves beneath Settings.
+
+REMUX PREFLIGHT
+- Scans the complete selected source batch before processing.
+- Structured track ambiguities are resolved before any remux begins.
+- Matching ambiguity patterns can receive one batch-wide decision.
+- Explicit “keep all candidates” is supported and becomes a safe deliberate rule.
+- If any unresolved/critical REVIEW blocker remains, the batch does not start.
+- Only after the whole unprocessed batch is safe does Kurina offer one batch operation.
+
+CENTRAL OUTPUT
+- All new media output is source-independent and stored under one local Kurina Output workspace.
+- Default: ~/Downloads/Kurina Output/<Series>/Season XX/...
+- Workspace is configurable under Settings and must remain local in v0.4.3.
+- Legacy manifest history can be copied into central manifests without moving/deleting old media.
+- Validated legacy media outside the central workspace does not prevent centralisation.
+- Already-compliant source files can be copied + validated centrally without unnecessary remuxing.
+
+ASSESSMENT
+- Selecting a Season XX / SXX folder scopes completeness to that season only.
+- Post-assessment actions are contextual: healthy libraries can finish immediately; unhealthy results offer fixes/review/reassessment.
+- Naming-only local issues can be safely renamed without remuxing after explicit confirmation.
+- Naming-only network/NAS issues create corrected local copies rather than writing to the NAS.
+- Track-normalisation fixes can hand off to the ambiguity-resolution + validated output pipeline.
+
+REPORTS + SETTINGS
+- Persistent Reports menu exposes processing history and assessment history.
+- Settings exposes Metadata Library, central Kurina Output and filename convention.
+- Default naming remains: {show} s{season:02d}e{episode:02d} - {title}.mkv
+- Custom naming patterns are validated before saving.
+
+TERMINAL UX
+- Subtle ANSI traffic-light hints: green PASS/success, orange NEEDS WORK, red CRITICAL/failure.
+- Text + symbols remain authoritative so plain-text reports remain accessible.
+
+SAFETY
+- Remux source files remain untouched.
+- Existing network libraries remain read-only.
+- Existing output replacement still occurs only after the new file validates.
+- Rename actions never overwrite an existing target; case-only renames use a rollback-safe temporary hop.

@@ -1,0 +1,22 @@
+KURINA v0.4.4.1 — HTML REPORT STARTUP HOTFIX
+==============================================
+
+FIXED
+- Corrected an invalid Python f-string expression in the v0.4.4 HTML assessment
+  report generator. The escaped quote sequence inside the expression caused
+  Python to raise a SyntaxError before Kurina could launch.
+- The HTML detail body is now prepared in a normal variable before being inserted
+  into the f-string.
+
+UNCHANGED
+- Remux planning and track-selection behaviour.
+- Multi-signal subtitle-role inference introduced in v0.4.4.
+- Assessment scope and persistent assessment-session behaviour.
+- Central Kurina Output behaviour.
+- mkvmerge command construction, post-remux validation and atomic processing.
+- NAS/SMB read-only safety rules.
+
+VALIDATION
+- Full Python compile check passes.
+- Synthetic HTML assessment generation passes.
+- All bundled JSON profiles parse successfully.

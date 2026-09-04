@@ -1,0 +1,23 @@
+KURINA v0.5.2 — MANUAL TVDB ORDER SELECTION
+================================================
+
+PRODUCT / UX
+• Episode-order selection now lives under Settings → Metadata Library → Select TVDB episode order.
+• Auto remains the safe default for every series.
+• A series picker shows the active TVDB order and persists explicit choices in Kurina.db.
+• The per-series order screen always offers “Refresh / discover TVDB episode orders”.
+• The duplicate top-level “Series episode order” Settings item has been removed.
+
+TVDB ORDER DISCOVERY
+• Metadata refresh now inspects the series' concrete season records and their SeasonType metadata.
+• Named flexible order labels (for example “Streaming Order”) are retained from TVDB alternateName/name.
+• If /series/{id}/episodes/{season-type} does not expose a named flexible order, Kurina can build that
+  order from its season records via /seasons/{id}/extended.
+• Flexible-order episode numbers use position within that TVDB flexible season, because EpisodeBaseRecord
+  season/number fields describe the default order. Stable TVDB episode ID remains the bridge.
+• English titles from the translated normal order are merged onto alternate mappings where possible.
+
+SAFETY
+• Assessment still falls back gracefully when an explicit alternate order is unavailable.
+• Remux still refuses to silently substitute a different order when an explicit user choice cannot be loaded.
+• No changes to build_mkvmerge_command(), validate_output(), or process_plan().

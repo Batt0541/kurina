@@ -1,0 +1,150 @@
+{
+  "profile_version": 5,
+  "original_language": "ja",
+  "titles": {
+    "required": true
+  },
+  "audio": {
+    "order": [
+      "ja",
+      "en",
+      "fr",
+      "es",
+      "it",
+      "pt"
+    ],
+    "required": [
+      "ja"
+    ],
+    "optional": [
+      "es",
+      "it",
+      "pt"
+    ],
+    "preferred": [
+      "en",
+      "fr"
+    ]
+  },
+  "subtitles": {
+    "full_order": [
+      "en",
+      "fr",
+      "es",
+      "it",
+      "pt"
+    ],
+    "required_full": [],
+    "optional_full": [
+      "es",
+      "it",
+      "pt"
+    ],
+    "forced_order": [
+      "en",
+      "fr",
+      "es",
+      "it",
+      "pt"
+    ],
+    "optional_forced": [
+      "en",
+      "fr",
+      "es",
+      "it",
+      "pt"
+    ],
+    "preferred_full": [
+      "en",
+      "fr"
+    ]
+  },
+  "regional_preferences": {
+    "es": [
+      "es-ES",
+      "es",
+      "es-419",
+      "es-MX",
+      "es-AR"
+    ],
+    "pt": [
+      "pt-PT",
+      "pt",
+      "pt-BR"
+    ],
+    "en": [
+      "en-GB",
+      "en",
+      "en-US"
+    ],
+    "fr": [
+      "fr-FR",
+      "fr",
+      "fr-CA"
+    ],
+    "it": [
+      "it-IT",
+      "it"
+    ],
+    "ja": [
+      "ja-JP",
+      "ja"
+    ]
+  },
+  "scoring": {
+    "source_default_audio_bonus": 35,
+    "source_default_subtitle_bonus": 40
+  },
+  "forced_keywords": [
+    "forced",
+    "sign/song",
+    "signs/song",
+    "signs/songs",
+    "signs & songs",
+    "signs and songs"
+  ],
+  "source_markers": {
+    "hs_regex": "(?i)(?:\\(|\\[|\\s)HS(?:\\)|\\]|\\s|$)"
+  },
+  "profile_name": "GTO",
+  "show_name": "GTO",
+  "metadata": {
+    "provider": "thetvdb",
+    "series_id": 79071,
+    "language": "eng",
+    "season_types": [
+      "official",
+      "dvd",
+      "absolute",
+      "alternate",
+      "alttwo",
+      "regional"
+    ],
+    "cache_file": "Metadata Cache/gto.json",
+    "default_episode_order": "auto"
+  },
+  "output": {
+    "season_folder_pattern": "Season {season:02d}",
+    "filename_pattern": "{show} s{season:02d}e{episode:02d} - {title}.mkv",
+    "location": "central"
+  },
+  "episode_detection": {
+    "mode": "auto",
+    "show_tokens": [
+      "gto",
+      "great teacher onizuka"
+    ]
+  },
+  "subtitle_name_rules": {
+    "en": [
+      {
+        "contains": "full subtitles",
+        "score": 120
+      },
+      {
+        "contains": "full subtitle",
+        "score": 120
+      }
+    ]
+  }
+}

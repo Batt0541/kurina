@@ -1,0 +1,30 @@
+KURINA v0.5.4 — SOURCE LINEAGE & SEASON NAMING
+=================================================
+
+PURPOSE
+-------
+Extend v0.5.3 batch consistency intelligence so a semantic source family may contain multiple compatible variants, remember explicit user source preferences safely across later batches, and make managed season folders reflect the selected TVDB order's season names.
+
+CHANGES
+-------
+• Added Source Family → Source Variant hierarchy for audio.
+• Year labels and delivery/contributor metadata no longer split one semantic lineage when editorial identity matches.
+  Example: 2009 5.1 FUNi Remastered + 2010 5.1 FUNi Remastered → one FUNi Remastered Dub family.
+• Original vs Remastered remains a deliberate user choice; Kurina does not infer that a remaster is preferable.
+• Batch prompts show family coverage plus variant coverage when multiple variants compose one family.
+• Choosing one complete family applies to every uniquely matching variant across the batch.
+• Complete family choices persist in Kurina.db per series + audio role and are reused on future batches only when the family again covers the whole batch consistently.
+• Settings → Series Preferences shows remembered audio-source choices and allows the user to forget them.
+• Processing manifest records the selected audio family and concrete variant for provenance.
+• TheTVDB metadata cache schema now supports season_names per episode order.
+• New output folders use the selected TVDB order's meaningful season name when available, e.g. Season 1 - Emperor Pilaf Saga.
+• Older caches can also expose season names directly from translated episode rows when present.
+• If no meaningful season name exists, the existing Season 01 fallback remains.
+• Existing managed folders are never silently renamed or moved.
+
+SAFETY
+------
+• No changes to build_mkvmerge_command(), validate_output() or process_plan().
+• No source overwrite/network-write policy changes.
+• Saved source-family preferences auto-apply only when the family is complete and uniquely matchable across the new batch.
+• Partial or conflicting source families still require user review.

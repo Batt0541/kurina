@@ -1,0 +1,24 @@
+MEDIA AUTOMATOR v0.4.1.2 — FINDER TAG HOTFIX
+================================================
+
+FIXED
+- Replaced direct os.getxattr/os.setxattr/os.removexattr calls with macOS native
+  /usr/bin/xattr command handling. Some macOS Python builds do not expose those
+  optional os APIs.
+- Finder-tag failures are now always non-fatal. A validated remux is successful even
+  if the filesystem cannot store Finder tags; the manifest remains authoritative.
+- Corrected Finder grey tag colour index from 7 (orange) to 1 (grey).
+- Existing unrelated Finder tags remain preserved.
+
+UNCHANGED
+- Track selection / ordering / language rules.
+- TheTVDB metadata behaviour.
+- Bleach Thousand-Year Blood War Season 17 aliases.
+- READY / INCOMPLETE / PROCESSED / DONE / REVIEW classification.
+- NAS/SMB local-output policy.
+- Validation, manifest and audit rules.
+
+RECOVERY NOTE
+A v0.4.1.1 run that failed only while applying the Finder tag may already have created
+and validated the MKV and recorded it in the manifest. Re-analyse first: if the episode
+is now PROCESSED — INCOMPLETE, do not remux it again; run Audit instead.

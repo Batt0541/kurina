@@ -1,0 +1,19 @@
+KURINA v0.4.2.2
+===============
+
+- First Kurina-branded build (project previously Media Automator).
+- Existing-library health now separates:
+  1) Series completeness,
+  2) Media content quality,
+  3) Normalisation/selection quality.
+- Selection ambiguity no longer makes content appear missing/incomplete.
+- Recognised Featurettes/Extras/Bonus/etc. folders are pruned before episode assessment.
+- "Specials" is intentionally not ignored by default.
+- Generated/discovered shows use the selected library-folder name for filenames/FIXED naming while retaining the TVDB identity separately.
+- ALL TheTVDB caches now live persistently in ~/Library/Application Support/Kurina/Metadata Cache/.
+- Generated profiles and library-health state live under the same Kurina Application Support root.
+- First-run non-destructive migration imports old ~/Library/Application Support/Media Automator data and sibling version-folder Metadata Cache JSONs when available.
+- Legacy Keychain service and manifest compatibility preserved.
+- Finder incomplete tag renamed to "Kurina — Incomplete" while cleaning up the legacy Media Automator tag when encountered.
+- Network remux output renamed to ~/Downloads/Kurina Output/.
+- Proven remux/track-selection logic otherwise unchanged.

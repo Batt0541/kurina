@@ -1,0 +1,15 @@
+KURINA v0.6.2 — SERIES IDENTITY EVIDENCE
+
+WHY
+A Sugar (2024) Season 2 batch was misidentified as Dragon Ball Z because generic folder/season evidence could outweigh explicit filenames.
+
+CHANGES
+- Parse explicit series title + year before SxxEyy / NxEE tokens.
+- Build batch-level filename identity consensus.
+- Strong filename identity bypasses unrelated profile/folder detection.
+- Remove season_alias_rules from series identity scoring.
+- Folder fallback skips generic season/container folders and stops before home/user directories.
+- Auto-resolve one exact TheTVDB title/year match; otherwise prompt safely.
+
+SAFETY
+No changes to build_mkvmerge_command(), validate_output(), or process_plan().

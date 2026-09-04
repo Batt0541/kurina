@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+import os
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Optional
+
+from kurina.adapters import EngineAdapter
+from kurina.domain import Intent, ScopeType
+from kurina.services.session import finish_session, start_session
+from kurina.storage import default_database
+
+
+@contextmanager
+def _session_environment(session_id: str):
+    previous = os.environ.get("KURINA_SESSION_ID")
+    os.environ["KURINA_SESSION_ID"] = session_id
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("KURINA_SESSION_ID", None)
+        else:
+            os.environ["KURINA_SESSION_ID"] = previous
+
+
+class LifecycleService:
+    """One product lifecycle: understand → assess → plan → execute → verify.
+
+    The validated v0.4 runtime still performs media-specific work behind an
+    adapter. v0.5 owns intent/session/state here so future UIs can reuse the same
+    lifecycle without inheriting Terminal navigation logic.
+    """
+
+    def __init__(self, engine: Optional[EngineAdapter] = None):
+        self.engine = engine or EngineAdapter()
+
+    def bootstrap_series_registry(self) -> None:
+        db = default_database()
+        for profile in self.engine.metadata_profiles():
+            sid = self.engine.series_id(profile)
+            if sid is None:
+                continue
+            meta = profile.get("metadata", {})
+            default_order = str(meta.get("default_episode_order") or "auto")
+            db.register_series(
+                sid,
+                self.engine.display_series_name(profile),
+                default_order,
+                self.engine.episode_order_label(profile, default_order),
+            )
+        db.migrate_v050_episode_order_defaults_once()
+        db.import_legacy_assessment_states_once(Path.home() / "Library" / "Application Support" / "Kurina" / "Library State")
+
+    def remux(self, target: Path) -> int:
+        session = start_session(intent=Intent.REMUX, target=target, scope_type=ScopeType.BATCH)
+        with _session_environment(session.id):
+            try:
+                result = self.engine.remux(target)
+                finish_session(session, "complete")
+                return result
+            except Exception:
+                finish_session(session, "failed")
+                raise
+
+    def assess(self, target: Path, scope_choice: str, scope_season: Optional[int] = None) -> int:
+        scope_type = ScopeType.SEASON if scope_choice.startswith("season:") else ScopeType(scope_choice)
+        session = start_session(
+            intent=Intent.ASSESS,
+            target=target,
+            scope_type=scope_type,
+            scope_season=scope_season,
+        )
+        with _session_environment(session.id):
+            try:
+                result = self.engine.assess(target, scope_choice)
+                finish_session(session, "complete")
+                return result
+            except Exception:
+                finish_session(session, "failed")
+                raise

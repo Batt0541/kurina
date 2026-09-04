@@ -1,0 +1,11 @@
+KURINA v0.5.4.1 — ADDITIVE OUTPUT SAFETY
+
+SAFETY HOTFIX
+• A partial batch may add episodes to an existing season but may never replace the season directory itself.
+• Existing managed season folders are reused for later batches of the same TVDB season.
+• If an existing canonical output is recorded for a different absolute episode, Kurina blocks replacement as an identity collision.
+• Kurina watches untargeted managed sibling episodes during processing and stops immediately if one disappears.
+• Existing source media remains immutable.
+
+REGRESSION
+• Two disjoint Bleach Season 8-style batches can be written sequentially; the second half joins the first and all earlier episodes remain present.

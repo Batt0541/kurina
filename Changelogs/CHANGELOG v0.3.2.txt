@@ -1,0 +1,17 @@
+Media Automator v0.3.2 — Bleach TYBW identity patch
+
+New:
+- Profile-level release season aliases.
+- Bleach: Thousand-Year Blood War release seasons/cours are mapped into TVDB/Plex Season 17.
+  * release S01E01–13 -> S17E01–13
+  * release S02E01–13 -> S17E14–26
+  * release S03E01–14 -> S17E27–40
+  * release S04E01–10 -> S17E41–50
+- Alias matching recognises punctuation-heavy scene names and TYBW folder/file markers.
+- Classic Bleach S01–S16 numbering is unchanged.
+- Bleach absolute fallback extended through episode 416 (366 classic + 50 TYBW).
+
+Safety:
+- Release aliases live in the series profile, not in the generic engine.
+- Folder-season mismatch checks are suppressed only when an explicit profile alias has been applied.
+- No changes to track selection/remux logic.

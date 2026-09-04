@@ -1,0 +1,100 @@
+# Kurina v0.6.2.1 Test Plan
+
+## v0.6 automated gates
+
+1. All v0.5.x regression gates remain green, including One Piece orders, Dragon Ball lineage/preferences, regional ES/PT intelligence, additive season safety and protected processing hashes.
+2. A locally present listed episode marked future by provider scheduling is promoted into valid assessment completeness.
+3. An unseen future episode remains future and is not invented as released/missing.
+4. Adults-style 16-file collection (8 + 8) reaches 16/16 valid when the four stale-provider-date episodes are locally present.
+5. General policy requires only original-language audio and does not penalise missing French/other optional audio or subtitles.
+6. Existing Anime profiles retain Japanese-required and richer preferred audio/subtitle policy.
+7. Common non-MKV source containers are discovered rather than silently ignored.
+8. Movie filename parsing strips common release metadata and captures title/year.
+9. TheTVDB movie metadata chooses Anime vs General policy and the correct original-language requirement.
+10. Assessment report exposes active policy and provider-date override evidence.
+11. Every Python module compiles; all profile JSON parses; launcher syntax and ZIP integrity pass.
+
+## Real-media acceptance
+
+- **Adults:** full collection should identify every locally present listed episode. Stale TVDB future dates are informational, not invalid/unexpected media. General-policy missing subtitles/French do not create NEEDS WORK by themselves.
+- **Miyazaki movie:** Movie + Anime + Japanese original; Japanese audio required; canonical MKV output verified.
+- **General movie:** original-language audio required; subtitles optional.
+- **Anime regression:** Bleach / Naruto / Dragon Ball / One Piece behaviour remains unchanged except where v0.6 metadata/policy presentation is explicitly improved.
+
+---
+
+# Kurina v0.5.4.1 Test Plan
+
+## Automated gates
+
+1. Every Python module compiles.
+2. All profile JSON parses.
+3. Protected processing functions match the v0.4.4.1 behavioural snapshot.
+4. One Piece `Signs (jcraw)` / `Full Subs (jcraw)` remain distinct forced/full roles.
+5. Episode-order Auto/manual-selection/Streaming-order regressions remain green.
+6. Metadata Library and Settings Back navigation remain valid.
+7. Spanish regional name inference treats `Spanish (Latin America) [es]` as es-419 evidence and prefers plain `Spanish [es]` under the configured policy.
+8. Portuguese regional name inference treats `Portuguese (Brazil) [pt]` as pt-BR evidence and prefers plain `Portuguese [pt]` under the configured policy.
+9. Audio source-family normalisation groups contributor/HiFi variants of the same source while keeping Original vs Remastered separate.
+10. Dragon Ball-style differing ambiguity patterns collapse into two complete source families plus partial alternatives.
+11. One user choice of the complete Remastered family resolves all synthetic Dragon Ball patterns in one interaction.
+12. Persistent sessions, SQLite migration and automatic post-remux output verification remain green.
+13. Launcher syntax and ZIP integrity pass.
+
+## Real-media acceptance
+
+- Dragon Ball: preflight should surface Original FUNi and FUNi Remastered as batch-consistent sources; BLT/Harmony Gold should be secondary partial alternatives with coverage.
+- Naruto: same-tag Spanish vs Spanish (Latin America) should no longer prompt when the configured regional policy can resolve it.
+- Missing preferred French remains INCOMPLETE/processable and Finder grey-tag behaviour remains unchanged.
+- One Piece: manual Streaming Order selection and absolute→Streaming mapping remain unchanged.
+- NAS source: no automatic network media mutation.
+
+
+## v0.5.4 regressions
+- 2009 + 2010 FUNi Remastered variants merge into one complete semantic family when complementary.
+- One family choice resolves all compatible variants across a 73-episode batch.
+- Complete per-series audio family preference persists and is reused without per-file prompts.
+- Saved preference can be forgotten under Settings → Series Preferences.
+- Selected TVDB order season name renders as `Season 1 - Emperor Pilaf Saga`.
+- Missing season-name metadata falls back to the prior `Season 01` convention.
+- Protected mkvmerge command, validation and atomic processing functions remain hash-identical.
+
+
+## v0.5.4.1 additive-output regressions
+- Process two disjoint partial batches for the same season; the second batch reuses the existing season folder and the first batch remains present.
+- A destination recorded for absolute episode A must block replacement by absolute episode B even if the SxxEyy representation collides.
+- Untargeted pre-existing managed MKVs are monitored during processing; disappearance is a critical preservation failure.
+
+
+## v0.6.1 movie identity regressions
+- Search requests English presentation and a candidate pool wider than the old 12-result UI.
+- Ponyo-style exact translated match is found/ranked even when late in the raw provider result set.
+- One unique high-confidence match auto-selects without a redundant prompt.
+- Same-title films with different years remain reviewable when filename year does not resolve identity.
+- English translated title becomes library/display identity while provider-native title remains evidence.
+- Japanese + Animation / Studio Ghibli evidence selects Anime policy even without a literal Anime genre.
+- Movie report uses the shared assessment hierarchy and progressive technical evidence.
+- Per-item movie exceptions are reported and the collection continues safely.
+
+
+## v0.6.2 Ponyo search hotfix
+- Movie search does not send `language=eng`; Japanese-original titles must remain eligible.
+- Filename year is sent when available (e.g. Ponyo + 2008).
+- Empty year-filtered provider results retry without year.
+- Ponyo (2008), TVDB 370, remains exact-title/year auto-selection once present in candidates.
+
+
+## v0.6.2 movie plausibility hotfix
+- Ponyo year-filter search may return non-empty fuzzy noise; Kurina must retry title-only.
+- Raw fuzzy candidates such as Pony Post / War Pony / Pit Pony must not be displayed as legitimate choices.
+- Exact Ponyo (2008), TVDB 370, must win when returned by the broader retry.
+- Manual TVDB Movie ID fallback remains available when no plausible candidate exists.
+
+
+## v0.6.2 Series identity evidence
+- Sugar (2024) filename parsing returns title Sugar and year 2024.
+- 8/8 filename consensus outranks misleading Mega/Season 2 folder context.
+- season_alias_rules do not identify a series.
+- Season 2 + Downloads with generic filenames yields no folder identity and prompts.
+- Sugar (2024)/Season 2 falls back to the Sugar parent when filenames are generic.
+- Unique exact TVDB title/year result auto-resolves.

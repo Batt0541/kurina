@@ -1,0 +1,42 @@
+MEDIA AUTOMATOR v0.4 — CHANGELOG
+================================
+
+Library-aware workflow release built on the proven v0.3.2 remux engine.
+
+NEW
+---
+- Persistent main menu: return to Main Menu or Exit after tasks.
+- Managed FIXED folder now defaults inside selected parent series folder.
+- FIXED folder excluded from recursive source discovery.
+- Processing manifest (.media_automator_manifest.json).
+- New PROCESSED state for exact source→validated-output matches.
+- Manifest records Matroska Segment UID so moved originals can still be recognised.
+- Revalidates retained output before marking a source PROCESSED.
+- Explicit reprocessing confirmation.
+- Existing-output choices: Replace / Keep Both / Skip.
+- Replace is validation-first; existing canonical file is touched only after the
+  new .PARTIAL output passes validation.
+- Keep Both stores alternate copies beneath _Versions rather than beside Plex
+  canonical episodes.
+- Read-only Audit FIXED Library mode.
+- Audit detects invalid track structure, wrong filename/location, duplicates,
+  .PARTIAL files, misplaced non-MKV files, archived versions and unmanaged files.
+- Audit performs deeper attachment/chapter comparison when the manifest-linked
+  original source remains available.
+- Processing History viewer.
+- PROCESSED report alongside READY/HOLD/DONE/REVIEW reports.
+
+PRESERVED
+---------
+- v0.3.2 track selection and validation logic.
+- TheTVDB cache + macOS Keychain integration.
+- Bleach classic season mapping.
+- Bleach Thousand-Year Blood War release-season aliases into Season 17.
+- Default-flag scoring and release-specific subtitle preferences.
+- Non-destructive source handling.
+
+MIGRATION NOTE
+--------------
+Older/manual outputs do not have a v0.4 manifest. Audit may label correct older
+files VALID but UNMANAGED. v0.4 deliberately does not silently adopt or replace
+them.

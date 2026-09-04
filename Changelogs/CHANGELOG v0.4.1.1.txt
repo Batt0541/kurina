@@ -1,0 +1,17 @@
+Media Automator v0.4.1.1 — hotfix
+
+Fixes
+-----
+• INCOMPLETE episodes are now accepted by the MKV remux command builder.
+  v0.4.1 correctly classified these episodes as processable but an older
+  READY/PROCESSED-only guard caused an internal ValueError before mkvmerge ran.
+• Episode-level processing exceptions are now caught and written to the
+  processing report instead of terminating Media Automator.
+• After an episode-level failure, the normal “What next?” prompt is preserved,
+  so the user can return to the Main Menu or exit cleanly.
+
+No track-selection, metadata, TVDB, TYBW season-alias, audit, manifest or NAS
+output-policy rules were changed by this hotfix.
+• Added a workflow-level exception safety net as well: if an unexpected error
+  escapes an individual episode, Media Automator remains interactive and offers
+  Return to Main Menu / Exit instead of dropping straight back to the launcher.

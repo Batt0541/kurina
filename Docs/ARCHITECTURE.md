@@ -1,0 +1,99 @@
+# Kurina v0.6.1.2 — General Media Intelligence Architecture
+
+v0.6 extends the v0.5 lifecycle without creating a second media engine.
+
+## Understand before policy
+
+`Discover → Identify media kind → Resolve metadata facts → Select policy → Assess → Plan → Execute → Verify → Remember`
+
+Metadata facts and quality policy are intentionally separate:
+- **Media kind:** Series or Movie.
+- **Original language:** provider fact and required original-audio role.
+- **Content policy:** Anime or General.
+- **Release state:** provider scheduling evidence, never stable media identity.
+
+### Policy rules
+
+**Anime** preserves the established profile rules: original Japanese where metadata says Japanese, plus the configured preferred/optional dub and subtitle roles.
+
+**General** requires the title's original-language audio. Other supported audio and subtitle roles are optional: Kurina retains/normalises them when present but does not reduce health merely because they are missing.
+
+The rule is metadata-driven rather than `anime = Japanese` or `general = English`; a non-Japanese anime or non-English general title can therefore use the same architecture correctly.
+
+## Provider-date reconciliation
+
+Episode identity outranks scheduling metadata. If a local file confidently maps to an episode that exists in the TVDB episode set, Kurina may promote that episode into the assessed valid set even when the cached provider airdate says future/unreleased. The conflict is retained as informational evidence. An unseen future episode remains future and is not counted missing.
+
+This prevents stale provider scheduling from making real, identified media disappear from completeness while avoiding invention of episodes that are not locally present.
+
+## General media intake
+
+Discovery recognises common source containers (`mkv`, `mp4`, `m4v`, `mov`, `webm`, `avi`, `mpg`, `mpeg`, `ts`, `m2ts`). MKVToolNix remains the inspection/remux adapter and managed output remains canonical MKV.
+
+## Movie path
+
+A selection without episodic evidence can enter Movie understanding. Kurina searches TheTVDB movies, resolves original language and genre/policy, applies the same track classifier and protected remux/verification core, then writes a movie-specific managed output path and assessment report. Movie assessment deliberately has no episode-completeness dimension.
+
+## Report system
+
+Assessment reports now share the Source Fusion visual grammar: compact verdict/status pills, policy/context cards, actionable issue hierarchy, neutral informational evidence, and progressive disclosure. Reports remain generated views; canonical state remains SQLite/provider cache/manifest as appropriate.
+
+---
+
+# Kurina v0.5 Architecture Foundation
+
+v0.5 is an architectural refactor of the validated v0.4.4.1 behaviour.
+
+## Canonical lifecycle
+
+`Scan → Assess → Plan → Execute → Verify`
+
+Different user intents enter/exit the same lifecycle rather than maintaining separate engines.
+
+## Package boundaries
+
+- `kurina/domain/` — stable concepts: episode identity, issues, actions, scopes, sessions.
+- `kurina/services/` — application/session lifecycle orchestration.
+- `kurina/adapters/` — boundaries to the validated media runtime and external infrastructure.
+- `kurina/storage/` — SQLite persistence and migrations.
+- `kurina/engine/` — isolated validated processing runtime during progressive extraction.
+- `kurina/ui/` — replaceable Terminal client; product policy should not live here.
+- `tests/` — architecture and regression gates.
+
+## Stable episode identity
+
+The provider series ID + TVDB episode ID is the stable identity when available. Absolute number and
+SxxEyy are mappings/representations. A selected episode order therefore changes representation without
+changing which episode an MKV represents.
+
+## Persistence
+
+`~/Library/Application Support/Kurina/Kurina.db` stores relational product state. Profiles remain
+portable declarative rules; provider JSON remains metadata cache; reports remain generated views.
+
+## Consistency intelligence
+
+Track selection is layered. Per-file metadata remains the base truth, but audio ambiguity may be analysed
+across the whole batch before exact candidate-signature prompts. Meaningful source families are derived
+from semantic track names, their episode coverage is measured, and a user-selected complete source family
+can be applied consistently across episode-level metadata variations. Partial sources remain explicit and
+warning-gated. Weak/generic source identity falls back to conservative per-file ambiguity.
+
+Regional language selection follows the same evidence principle: explicit IETF region tags outrank semantic
+name inference; clear ES/PT regional names may refine otherwise base-only language tags.
+
+## Safety
+
+The processing core is isolated rather than rewritten. Source preservation, network read-only defaults,
+preflight blockers, atomic output behaviour and post-output validation remain release invariants.
+
+
+## Source lineage (v0.5.4)
+Audio intelligence distinguishes a semantic Source Family from concrete Source Variants. A user preference is stored against the family (series + audio role), while individual episodes retain the concrete variant selected. This allows chronological masters such as 2009/2010 FUNi Remastered to form one coherent lineage without conflating Original and Remastered editions.
+
+## Season presentation metadata (v0.5.4)
+Stable episode identity and selected TVDB order still determine SxxEyy. Season names are presentation metadata layered on top of that order. When a meaningful name is cached, managed output uses `Season N - <TVDB season name>`; absence of a name never blocks processing.
+
+
+## Additive managed-output invariant (v0.5.4.1)
+A partial Remux batch is additive at season scope. The replacement unit is one canonical episode file, never a season directory. Once a managed season container exists, later batches reuse it. An existing canonical path may only be replaced when the episode identity is compatible; a different absolute identity is a blocker. Kurina also verifies that untargeted managed siblings remain present during processing.

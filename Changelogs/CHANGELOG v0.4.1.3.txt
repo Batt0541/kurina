@@ -1,0 +1,20 @@
+MEDIA AUTOMATOR v0.4.1.3 — FOLDER-FIRST LIBRARY UX HOTFIX
+=============================================================
+
+IMPROVED
+- Audit FIXED Library is now folder-first, matching Analyse / Remux.
+- Processing History is now folder-first as well.
+- Media Automator automatically detects the most likely series profile from the
+  selected folder and only falls back to confirmation/manual profile choice when
+  confidence is low.
+- For Audit / History, the user may select either the parent series folder or the
+  managed "<Show> - FIXED" folder itself.
+
+UNCHANGED
+- Track selection / ordering / language rules.
+- TheTVDB metadata behaviour.
+- Bleach Thousand-Year Blood War Season 17 aliases.
+- READY / INCOMPLETE / PROCESSED / DONE / REVIEW classification.
+- Finder tagging.
+- NAS/SMB local-output policy.
+- Validation, manifest and replacement safety rules.

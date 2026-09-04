@@ -1,0 +1,123 @@
+KURINA v0.6.1.2 — PROFILE GUIDE
+===========================
+
+Profiles describe SERIES RULES. Persistent SERIES STATE belongs in Kurina.db.
+Profiles live in profiles/ (bundled) or ~/Library/Application Support/Kurina/Profiles/ (generated).
+
+MEDIA KIND & POLICY
+-------------------
+media_kind
+  series | movie. This is identity/context, not a quality verdict.
+
+media_policy
+  anime | general | auto. Generated media normally resolves policy from provider genres.
+
+Policy principle:
+  The title's original-language audio is REQUIRED for every media kind.
+  Anime preserves the richer configured dub/subtitle preferences.
+  General media treats other supported audio/subtitle roles as OPTIONAL and retains them when present.
+
+Provider scheduling is advisory: a locally present file that confidently maps to a listed TVDB episode
+remains valid even if the provider date is stale/future. Unseen future episodes are not counted missing.
+
+CORE IDENTITY
+-------------
+profile_name / show_name
+  Human-facing library identity used by Kurina output and naming.
+
+original_language
+  Required/original audio language where applicable.
+
+metadata
+  provider: thetvdb
+  series_id: stable TVDB series identity
+  language: metadata title language
+  season_types: order types Kurina may cache (for example official, dvd, absolute,
+                alternate, alttwo, regional where supported). Kurina also discovers
+                named/flexible season types dynamically from TheTVDB season records.
+  default_episode_order: safe initial representation for this series
+  order_labels: optional human labels for flexible TVDB order keys
+  cache_file: legacy-compatible cache hint; persistent caches are resolved through
+              ~/Library/Application Support/Kurina/Metadata Cache/
+
+IMPORTANT: The selected episode order is SERIES STATE and is persisted in Kurina.db. Change it via
+Settings → Metadata Library → Select TVDB episode order. Auto is the safe default. Changing the
+selected order changes the SxxEyy representation, naming and completeness interpretation; it does not
+change the stable TVDB episode identity and does not silently move existing media.
+
+EPISODE DETECTION
+-----------------
+episode_detection.mode
+  absolute       continuous release episode numbers
+  season_episode SxxEyy / season+episode sources
+  auto           supports both where metadata permits
+
+show_tokens / detection_aliases
+  High-confidence series/profile detection aliases.
+
+season_alias_rules
+  Series-specific release mapping only. Never generalise one release mapping to every series.
+
+OUTPUT
+------
+All normal processing uses the configured central local Kurina Output.
+Default when TVDB has no meaningful season title:
+  ~/Downloads/Kurina Output/<Series>/Season XX/<filename>
+
+When the selected TVDB order supplies a meaningful season name, Kurina uses:
+  ~/Downloads/Kurina Output/<Series>/Season N - <Season Name>/<filename>
+Example:
+  Dragon Ball/Season 1 - Emperor Pilaf Saga/...
+
+Season names are presentation metadata only. They never change stable episode identity or block processing.
+
+filename_pattern
+  Default: {show} s{season:02d}e{episode:02d} - {title}.mkv
+
+Older output.folder_name/location keys remain readable only for migration/compatibility and should not
+be added to new profiles.
+
+TRACK POLICY
+------------
+audio.required / preferred / optional
+subtitles.required_full / preferred_full / optional_full
+subtitles.optional_forced
+regional_preferences
+scoring
+subtitle_name_rules
+forced_keywords
+
+REQUIRED missing → REVIEW / block automatic processing.
+PREFERRED missing → INCOMPLETE / process safely and remember the gap.
+OPTIONAL missing → no quality penalty.
+
+Regional language evidence is also confidence-based. Explicit regional IETF tags remain authoritative;
+when a source tags both variants only as `es` or `pt`, clear names such as Latin America, Brazil, Portugal
+or Castilian feed the configured regional_preferences rather than creating an avoidable tie.
+
+Subtitle role evidence is confidence-based:
+1. explicit metadata/flags;
+2. track-name semantics;
+3. subtitle event density;
+4. batch consistency;
+5. user resolution when evidence remains insufficient.
+
+Audio ambiguity adds a batch consistency + source-lineage layer before exact per-file patterns:
+1. identify semantic source families from track names;
+2. group compatible chronological/technical variants under the same family (for example 2009 + 2010 FUNi Remastered);
+3. measure family and variant coverage across the batch;
+4. prioritise families present across the whole batch;
+5. ask the user once when multiple complete families remain;
+6. apply that family choice across every uniquely matching variant;
+7. remember complete per-series/audio-role choices in Kurina.db;
+8. reuse the saved preference on later batches only when it again covers the whole batch consistently;
+9. fall back to conservative per-file ambiguity for true exceptions.
+
+Saved source preferences can be inspected/forgotten under Settings → Series Preferences.
+
+SEPARATION OF CONCERNS
+----------------------
+Profile JSON = declarative media standard / release rules.
+Kurina.db    = selected episode order, sessions, assessments, actions and persistent series state.
+Metadata cache = provider facts/order maps.
+Reports      = generated views/evidence, not the canonical state database.

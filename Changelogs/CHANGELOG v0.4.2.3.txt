@@ -1,0 +1,28 @@
+KURINA v0.4.2.3 — CHANGELOG
+================================
+
+QUALITY-CONTROL VERDICT
+- Added a single user-facing quality-control verdict for every present episode:
+    PASS / NEEDS WORK / CRITICAL.
+- PASS requires both complete content and Kurina-compliant normalisation.
+- NEEDS WORK includes missing preferred content, straightforward normalisation,
+  and selection/safety ambiguities.
+- CRITICAL remains reserved for missing required/original content or content-safety
+  failures.
+- Missing episodes remain under SERIES COMPLETENESS because no file exists to test.
+
+REPORTING
+- Library Health now leads with QUALITY CONTROL after series completeness.
+- Content and normalisation remain as diagnostic breakdowns rather than competing
+  top-level verdicts.
+- Selection/safety ambiguity is now counted inside Normalisation → Needs Work.
+- Episode details show a Quality control line before diagnostic content/normalisation.
+- Needs Attention now includes the same PASS / NEEDS WORK / CRITICAL summary.
+- Terminal summary uses the same terminology.
+
+PACKAGING
+- Historical CHANGELOG files are grouped under Changelogs/.
+
+SAFETY / REGRESSION
+- No remux, track-selection, MKVToolNix command, replacement or validation policy
+  was changed in this release.

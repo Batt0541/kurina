@@ -1,0 +1,12 @@
+KURINA v0.5.2.1 — TVDB FLEXIBLE ORDER DISCOVERY HOTFIX
+
+FIXED
+- TVDB can expose multiple named flexible episode orders using the same low-level `alternate` season type.
+- Kurina v0.5.2 grouped those records by the raw type and could collapse Streaming Order behind Story Order.
+- Named `Streaming Order` / `Alternate Order 2` records are now canonicalised to Kurina's `alttwo` mapping and preserved separately.
+- The existing season-record fallback can therefore cache Streaming Order even when the direct series episode-order endpoint is unavailable.
+
+SAFETY
+- Auto remains the default episode-order policy.
+- No source media is modified by selecting an order.
+- Protected MKV remux, output validation and atomic processing functions are unchanged.
