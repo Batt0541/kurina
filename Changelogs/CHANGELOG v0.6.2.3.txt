@@ -1,0 +1,54 @@
+KURINA v0.6.2.3 — SMB-SAFE NAMING + CLOSED-LOOP REMUX VERIFICATION
+
+ROOT CAUSE FIX
+The opaque names recovered in v0.6.2.2 were not failed Kurina temp names. They are Samba/Synology 8.3 hash2 aliases produced when otherwise-valid long filenames contain Windows/SMB-reserved characters such as `?`.
+
+The real Naruto / One Piece / Dragon Ball recovery evidence was decisive:
+- Every one of the 19 files already identified by v0.6.2.2 exactly reproduces its observed short alias when Kurina computes Samba's deterministic hash2 mapping from the historical intended filename.
+- The two previously UNKNOWN Dragon Ball files also resolve exactly:
+    DARF9G~R.MKV → S04E01 — Who is Fortuneteller Baba?
+    DI1Z7Q~5.MKV → S04E15 — Which Way to Papaya Island?
+
+PREVENTION
+- Canonical series names, season names, episode titles and the final rendered filename now pass through a portable macOS + SMB/Windows naming boundary before media is written.
+- Reserved characters < > : " / \\ | ? * and ASCII control characters can no longer survive into a canonical Kurina filename.
+- Trailing periods/spaces and Windows-reserved standalone components are guarded.
+- Question punctuation is converted readably rather than permitting Samba to hide the long name behind a hash alias.
+- The FINAL rendered stem is sanitised as a second boundary, so even a custom user filename pattern cannot reintroduce illegal punctuation.
+- Existing season-folder continuity is preserved only when the existing folder name is itself portable.
+
+CLOSED-LOOP REMUX SUCCESS GATE
+Remux no longer equates "mkvmerge succeeded" with "the workflow is successful".
+The series workflow is now:
+
+  REMUX
+    → media output validates
+    → ASSESS managed Kurina Output
+    → deterministic naming issue found?
+         yes → repair naming inside LOCAL Kurina Output only
+               → ASSESS again
+    → final naming/orphan/PARTIAL audit
+    → final assessment-state gate
+    → only then: REMUX SUCCESSFUL
+
+- If any unidentified managed MKV, .PARTIAL output, unsafe naming discrepancy, critical content issue, selection ambiguity, or unresolved normalisation remains, Kurina prints REMUX NEEDS ATTENTION instead of a false success.
+- Missing preferred content that was explicitly allowed at pre-flight remains a known quality limitation and does not falsely turn a technically successful remux into a processing failure.
+- Automatic repair never mutates mounted NAS/SMB media; it is constrained to the local Kurina-managed output workspace.
+- Rename collisions, duplicate identity destinations and cross-folder moves are withheld rather than guessed.
+
+RECOVERY HARDENING
+- Added exact Samba hash2 forward matching against historical manifest output names. This allows deterministic recovery of the NAS short alias even after the original source episode has been deleted.
+- Added historical Processing Log parsing as a fallback provenance source for builds that pre-date durable manifest mirroring.
+- Every new manifest is mirrored under ~/Library/Application Support/Kurina/Processing State/ so provenance survives moving/deleting the disposable Kurina Output folder.
+- New validated outputs store a lightweight sampled SHA-256 content fingerprint. Future orphan recovery can identify a moved/renamed output by content without requiring its original source.
+- Naming repairs are recorded back into the canonical manifest with a naming-history event.
+
+SAFETY / REGRESSION
+- Original source media remains immutable by normal processing.
+- Mounted NAS/SMB media remains read-only by default.
+- Protected build_mkvmerge_command(), validate_output() and process_plan() behaviour remains regression-protected.
+- v0.6.2.1 yearless library naming remains active (e.g. Sugar (2024) metadata identity → Sugar library name).
+- v0.6.2.2 Recover remains read-only; the new automatic rename step exists only inside the post-remux LOCAL managed-output success gate.
+
+AUTOMATED REGRESSION STATUS
+- 82 tests passing, including all previous v0.5/v0.6/v0.6.2.2 gates plus SMB hash2, portable naming, persistent provenance and closed-loop verification regressions.

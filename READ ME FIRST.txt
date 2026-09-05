@@ -8,29 +8,51 @@ SERIES IDENTITY EVIDENCE (v0.6.2.1)
 - Unique exact TheTVDB title + year matches can resolve automatically.
 - If still unresolved, Kurina prompts for the series name rather than guessing from unrelated profiles.
 
-KURINA v0.6.2.2 — ORPHAN / INCOMPLETE EPISODE RECOVERY TEST BUILD
-====================================================
+KURINA v0.6.2.3 — SMB-SAFE NAMING + CLOSED-LOOP REMUX VERIFICATION TEST BUILD
+=========================================================================
 
 Kurina is a macOS-first local media-library intelligence, quality and normalisation system.
-v0.6 expands the validated episodic/anime foundation into policy-driven general TV and movie media
-without weakening the anime rules already proven in v0.5.x.
 
-
-
-WHAT CHANGED IN v0.6.2.2
+WHAT CHANGED IN v0.6.2.3
 ------------------------
-• Main menu now includes Recover — a read-only workflow for playable episodic MKVs with opaque/lost filenames.
-• Historical Kurina manifests are searched automatically; unique output byte-size provenance can recover an episode when filename identity is gone.
-• Matroska Track UID/embedded metadata provide additional evidence.
-• If ffmpeg is installed, Kurina can verify actual video identity against surviving source/reference episodes using two packet-fingerprint windows without re-encoding.
-• If needed, Kurina can ask for an original/source/reference folder; it only reads it.
-• Results are CERTAIN / HIGH / POSSIBLE / UNKNOWN and include the proposed canonical filename.
-• No recovery operation renames, moves, copies, remuxes, overwrites, deletes or Finder-tags media in this build.
-• Important: `Kurina — Incomplete` still means preferred content was missing from an otherwise valid output. The tag alone does not mean the remux/rename failed.
+• Fixed the root cause of the opaque `NDSGHB~H.MKV` / `DARF9G~R.MKV` style files seen over Synology SMB. They are deterministic Samba hash2 aliases of intended long filenames containing Windows/SMB-reserved punctuation such as `?`, not corrupted media and not Kurina `.PARTIAL` temp names.
+• Kurina now makes every canonical series/season/title/final filename component portable across macOS + SMB/Windows before writing media.
+• The final rendered filename is sanitised a second time, so custom naming patterns cannot reintroduce `< > : " / \ | ? *`, control characters, trailing periods/spaces or reserved standalone Windows names.
+• Recover can now match a short Samba hash2 alias directly to the historical intended filename from Kurina manifests. The original source episode is no longer required when this provenance exists.
+• Recover also reads historical Processing Logs as a fallback for older builds whose manifest is missing/incomplete.
+• Every new processing manifest is mirrored persistently under `~/Library/Application Support/Kurina/Processing State/`.
+• Every new validated output stores a lightweight sampled file fingerprint so a future moved/renamed orphan can be matched by content without its original source.
 
-FIRST RECOVERY TEST
--------------------
-Choose the Naruto folder containing the strange files such as `NDSGHB~H.MKV` / `NWLMD~X.MKV` via Main Menu → Recover. Start with the old output folder itself so Kurina can find an ancestor manifest. If some files remain unresolved and you still have the original release/source folder, allow the optional reference-folder comparison.
+CLOSED-LOOP REMUX
+-----------------
+Kurina no longer prints final success merely because mkvmerge completed. The episodic Remux flow is now:
+
+  REMUX
+    → REMUX PHASE COMPLETE (media validation passed)
+    → Assess managed Kurina Output
+    → If deterministic filename issue exists: repair it inside LOCAL Kurina Output
+    → Assess again
+    → Final naming/orphan/PARTIAL audit + assessment-state gate
+    → REMUX SUCCESSFUL only when the final state is clean
+
+If a managed MKV cannot be identified safely, a `.PARTIAL` remains, a naming collision exists, normalisation is unresolved, or the final assessment finds a critical issue, Kurina prints `REMUX NEEDS ATTENTION` instead of a false success. Mounted NAS/SMB media remains read-only.
+
+KNOWN PRE-FLIGHT LIMITATIONS
+----------------------------
+An episode you explicitly chose to process despite missing *preferred* content can still be technically remuxed successfully. Kurina keeps that episode marked NEEDS WORK / Incomplete, but this known source limitation is distinguished from a remux-integrity or naming failure.
+
+RECOVERY
+--------
+Main Menu → Recover remains READ-ONLY. It never renames/moves/deletes media. Use it to identify historical opaque files. v0.6.2.3 adds Samba hash2 provenance + old Processing Log evidence on top of the v0.6.2.2 manifest/metadata/content-fingerprint strategy.
+
+CANONICAL MAIN AREAS
+--------------------
+1 — Remux
+2 — Assess
+3 — Reports
+4 — Settings
+5 — Recover (read-only)
+6 — Exit
 
 WHAT CHANGED IN v0.6.2
 ----------------------

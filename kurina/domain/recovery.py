@@ -193,5 +193,110 @@ __all__ = [
     "RecoveryIdentity",
     "looks_like_opaque_episode_name",
     "manifest_size_evidence",
+    "manifest_mangled_name_evidence",
+    "samba_hash2_alias",
     "resolve_recovery_evidence",
 ]
+
+# Samba hash2 is the naming scheme Synology/Samba commonly exposes for long
+# names containing Windows-illegal characters.  Computing the forward alias is
+# deterministic, so a mangled 8.3 name can be matched back to one known long
+# Kurina filename without touching the media itself.
+_SAMBA_FNV1_PRIME = 0x01000193
+_SAMBA_FNV1_INIT = 0xA6B93095
+_SAMBA_BASECHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+_SAMBA_ASCII_NAME_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-$~")
+
+
+def samba_hash2_alias(name: str, mangle_prefix: int = 1) -> str:
+    """Return Samba's deterministic hash2 8.3 alias for *name*.
+
+    This intentionally models only the forward mapping Kurina needs for
+    recovery.  It is side-effect free and works particularly well for the
+    ASCII episode names produced by Kurina.
+    """
+    name = str(name or "")
+    if not name:
+        return ""
+    try:
+        mangle_prefix = max(1, min(6, int(mangle_prefix)))
+    except (TypeError, ValueError):
+        mangle_prefix = 1
+
+    dot = name.rfind(".")
+    dot_pos = dot if dot >= 0 else None
+    if dot_pos is not None:
+        ext = name[dot_pos + 1:]
+        if not (1 <= len(ext) <= 3 and all(ch in _SAMBA_ASCII_NAME_CHARS for ch in ext)):
+            dot_pos = None
+
+    prefix_len = dot_pos if dot_pos is not None else len(name)
+    # Samba uppercases before FNV-1.  Kurina-generated show/title names are
+    # overwhelmingly ASCII; UTF-8 is still deterministic for any remaining
+    # Unicode and exact-match evidence is only emitted when the alias agrees.
+    data = name[:prefix_len].upper().encode("utf-8")
+    value = _SAMBA_FNV1_INIT
+    for byte in data:
+        value = (value * _SAMBA_FNV1_PRIME) & 0xFFFFFFFF
+        value ^= byte
+    value &= 0x7FFFFFFF
+
+    out = [""] * 8
+    for i in range(mangle_prefix):
+        if i < len(name) and name[i] in _SAMBA_ASCII_NAME_CHARS:
+            out[i] = name[i].upper()
+        else:
+            out[i] = "_"
+    v = value
+    out[7] = _SAMBA_BASECHARS[v % 36]
+    out[6] = "~"
+    for i in range(5, mangle_prefix - 1, -1):
+        v //= 36
+        out[i] = _SAMBA_BASECHARS[v % 36]
+
+    extension = ""
+    if dot_pos is not None:
+        chars = []
+        for ch in name[dot_pos + 1:]:
+            if len(chars) >= 3:
+                break
+            if ch in _SAMBA_ASCII_NAME_CHARS:
+                chars.append(ch.upper())
+        if chars:
+            extension = "." + "".join(chars)
+    return "".join(out) + extension
+
+
+def manifest_mangled_name_evidence(
+    *,
+    path: Path,
+    records: Sequence[dict],
+    title_lookup: Optional[dict] = None,
+) -> List[RecoveryEvidence]:
+    """Identify an opaque file by forward-matching recorded long output names.
+
+    This recovers the exact class of Synology/Samba aliases seen as
+    ``NDSGHB~H.MKV`` even when the original source episode has been deleted.
+    """
+    observed = path.name.upper()
+    matches: List[RecoveryIdentity] = []
+    for record in records:
+        output_path = str(record.get("output_path") or "").strip()
+        if not output_path:
+            continue
+        long_name = Path(output_path).name
+        if samba_hash2_alias(long_name).upper() != observed:
+            continue
+        identity = _identity_from_record(record, title_lookup)
+        if identity is not None:
+            matches.append(identity)
+    unique = {item.key: item for item in matches}
+    if len(unique) != 1:
+        return []
+    identity = next(iter(unique.values()))
+    return [RecoveryEvidence(
+        identity,
+        100,
+        f"Samba/Synology hash2 alias exactly matches Kurina's recorded long filename for {identity.code}",
+        "samba-hash2-manifest",
+    )]

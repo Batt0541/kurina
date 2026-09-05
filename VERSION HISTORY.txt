@@ -1,6 +1,14 @@
 KURINA — VERSION HISTORY (formerly Media Automator)
 =================================
 
+v0.6.2.3 — SMB-safe naming + closed-loop remux verification
+- Root cause of opaque `XXXXXX~X.MKV` files identified as Samba/Synology hash2 name mangling triggered by Windows/SMB-reserved filename punctuation, especially `?`.
+- Canonical series/season/title/final filename components are now SMB/Windows portable before media is written.
+- Recovery can deterministically reverse known Samba hash2 aliases by forward-matching historical intended filenames, including the two previously unresolved Dragon Ball files.
+- Historical Processing Logs supplement old manifests when source media has been deleted.
+- Processing manifests are mirrored persistently in Application Support and new outputs record a lightweight content fingerprint for future recovery.
+- Remux now uses a closed-loop success gate: validate → assess → safe local naming repair → reassess → final audit; unresolved issues produce REMUX NEEDS ATTENTION, never false success.
+
 v0.6.2.2
 - Read-only orphan/incomplete episode recovery for playable MKVs whose filenames have lost identity.
 - Historical Kurina manifest provenance, unique output-size matching, embedded Matroska evidence, video Track UID matching, and optional ffmpeg packet fingerprints.

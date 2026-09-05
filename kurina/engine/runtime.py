@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kurina v0.6.2.2
+"""Kurina v0.6.2.3
 
 Conservative MKV normaliser for macOS + MKVToolNix.
 
@@ -48,12 +48,13 @@ from kurina.domain.recovery import (
     RecoveryEvidence,
     RecoveryIdentity,
     looks_like_opaque_episode_name,
+    manifest_mangled_name_evidence,
     manifest_size_evidence,
     resolve_recovery_evidence,
 )
 
 APP_NAME = "Kurina"
-APP_VERSION = "0.6.2.2"
+APP_VERSION = "0.6.2.3"
 LEGACY_APP_NAME = "Media Automator"
 
 MKVMERGE_CANDIDATES = [
@@ -98,7 +99,18 @@ LANG_MKV = {
     "pt": "por",
 }
 
-INVALID_FILENAME_CHARS = re.compile(r"[/:]")
+# Kurina filenames are deliberately portable across macOS, SMB/Samba,
+# Synology and Windows-style libraries. Samba treats these characters as
+# illegal NTFS name characters and may expose the file through an opaque 8.3
+# hash alias (for example NDSGHB~H.MKV) instead of the intended long name.
+SMB_DASH_FILENAME_CHARS = re.compile(r'[:/\\|]+')
+SMB_REMOVE_FILENAME_CHARS = re.compile(r'[<>"*]+')
+SMB_CONTROL_CHARS = re.compile(r'[\x00-\x1f]')
+WINDOWS_RESERVED_COMPONENTS = {
+    "CON", "PRN", "AUX", "NUL", "LOCK$",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+}
 
 TVDB_API_BASE = "https://api4.thetvdb.com/v4"
 KEYCHAIN_SERVICE = "Media Automator TheTVDB"
@@ -253,11 +265,38 @@ def folder_looks_episodic(folder: Path) -> bool:
     return False
 
 
+def portable_filename_component(value: str, *, fallback: str = "") -> str:
+    """Return a readable component safe for macOS + SMB/Windows libraries.
+
+    Kurina previously only removed "/" and ":". That is valid enough on a
+    local macOS filesystem, but names containing Windows-reserved characters
+    such as "?" can be exposed by Samba/Synology as opaque hash2 aliases.
+    The canonical name is now portable before any media is written.
+    """
+    value = unicodedata.normalize("NFC", str(value or "")).strip()
+    value = value.replace("?!", "!").replace("!?", "!")
+    value = re.sub(r"\?(?=\s+\S)", " - ", value)
+    value = value.replace("?", "")
+    value = value.replace('"', "'")
+    value = SMB_DASH_FILENAME_CHARS.sub(" - ", value)
+    value = SMB_REMOVE_FILENAME_CHARS.sub("", value)
+    value = SMB_CONTROL_CHARS.sub(" ", value)
+    value = SPACE_RE.sub(" ", value).strip()
+    # Punctuation boundaries can meet an existing pattern separator (for
+    # example "...? - {title}"). Collapse only empty repeated separators;
+    # meaningful "A - B - C" text is preserved.
+    value = re.sub(r"(?:\s*-\s*){2,}", " - ", value)
+    value = SPACE_RE.sub(" ", value).strip()
+    value = value.rstrip(". -")
+    if not value:
+        value = fallback
+    if value.upper() in WINDOWS_RESERVED_COMPONENTS:
+        value = f"{value} - Media"
+    return value
+
+
 def clean_filename_title(title: str) -> str:
-    title = unicodedata.normalize("NFC", title).strip()
-    title = INVALID_FILENAME_CHARS.sub(" - ", title)
-    title = SPACE_RE.sub(" ", title)
-    return title.rstrip(". ")
+    return portable_filename_component(title)
 
 
 def canonical_bcp47(value: str) -> str:
@@ -448,9 +487,7 @@ def kurina_output_base() -> Path:
 
 
 def safe_series_folder_name(value: str) -> str:
-    value = unicodedata.normalize("NFC", value)
-    value = re.sub(r"[/:\\]+", " - ", value)
-    return SPACE_RE.sub(" ", value).strip() or "Series"
+    return portable_filename_component(value, fallback="Series") or "Series"
 
 
 def selected_scope_season(folder: Path) -> Optional[int]:
@@ -617,9 +654,7 @@ def display_series_name(profile: dict) -> str:
 
 
 def safe_report_series_name(profile: dict) -> str:
-    value = unicodedata.normalize("NFC", display_series_name(profile))
-    value = re.sub(r"[/:\\]+", " - ", value)
-    return SPACE_RE.sub(" ", value).strip() or "Series"
+    return portable_filename_component(display_series_name(profile), fallback="Series") or "Series"
 
 
 def discover_profiles(script_dir: Path) -> List[Path]:
@@ -1516,8 +1551,8 @@ def season_folder_for_output(output_root: Path, profile: dict, season_number: in
     replaced here.
     """
     output_cfg = profile["output"]
-    show = display_series_name(profile)
-    season_name = season_name_for_output(profile, int(season_number))
+    show = portable_filename_component(display_series_name(profile), fallback="Series")
+    season_name = portable_filename_component(season_name_for_output(profile, int(season_number)))
     if season_name:
         desired = f"Season {int(season_number)} - {season_name}"
     else:
@@ -1543,7 +1578,13 @@ def season_folder_for_output(output_root: Path, profile: dict, season_number: in
         except OSError:
             candidates = []
     if len(candidates) == 1:
-        return candidates[0].name
+        existing_name = candidates[0].name
+        # Preserve continuity only when the existing container is itself
+        # portable. Reusing an old season name containing SMB/Windows-illegal
+        # characters would recreate the exact class of NAS mangling this
+        # boundary is designed to prevent.
+        if portable_filename_component(existing_name, fallback=desired) == existing_name:
+            return existing_name
 
     return desired
 
@@ -1551,7 +1592,7 @@ def season_folder_for_output(output_root: Path, profile: dict, season_number: in
 def render_output_path(output_root: Path, profile: dict, identity: EpisodeIdentity) -> Optional[Path]:
     if identity.season is None or identity.episode is None:
         return None
-    show = display_series_name(profile)
+    show = portable_filename_component(display_series_name(profile), fallback="Series")
     season_folder = season_folder_for_output(output_root, profile, int(identity.season))
     pattern = str(load_user_settings().get("filename_pattern") or DEFAULT_FILENAME_PATTERN)
     title = clean_filename_title(identity.title) if identity.title else ""
@@ -1563,6 +1604,16 @@ def render_output_path(output_root: Path, profile: dict, identity: EpisodeIdenti
     )
     if not filename.lower().endswith(".mkv"):
         filename += ".mkv"
+    # Sanitize the final rendered stem as a second boundary. This protects
+    # custom filename patterns as well as metadata fields: no user pattern can
+    # accidentally re-introduce an SMB/Windows-reserved character after the
+    # show/title components were cleaned.
+    rendered_stem = filename[:-4] if filename.lower().endswith(".mkv") else filename
+    rendered_stem = portable_filename_component(
+        rendered_stem,
+        fallback=f"{show} s{int(identity.season):02d}e{int(identity.episode):02d}",
+    )
+    filename = rendered_stem + ".mkv"
     filename = SPACE_RE.sub(" ", filename).strip()
     return output_root / season_folder / filename
 
@@ -2157,6 +2208,52 @@ def manifest_path(output_root: Path) -> Path:
     return output_root / MANIFEST_FILENAME
 
 
+def processing_state_dir() -> Path:
+    return app_support_root() / "Processing State"
+
+
+def persistent_manifest_path(profile: dict) -> Path:
+    name = safe_series_folder_name(str(profile.get("profile_name") or profile.get("show_name") or "Series"))
+    return processing_state_dir() / f"{name}.json"
+
+
+def _persistent_manifest_path_from_manifest(manifest: dict) -> Path:
+    name = safe_series_folder_name(str(manifest.get("profile_name") or manifest.get("show_name") or "Series"))
+    return processing_state_dir() / f"{name}.json"
+
+
+def _atomic_write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(path.suffix + ".tmp")
+    temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temp.replace(path)
+
+
+def lightweight_file_fingerprint(path: Path, chunk_size: int = 131072) -> str:
+    """Cheap persistent identity for a completed output file.
+
+    Hashes small windows at the start, middle and end plus the file size. This
+    is intentionally much cheaper than hashing an entire episode while still
+    making future orphan recovery independent of the original source file.
+    """
+    try:
+        size = int(path.stat().st_size)
+        if size <= 0:
+            return ""
+        offsets = [0, max(0, size // 2 - chunk_size // 2), max(0, size - chunk_size)]
+        digest = hashlib.sha256()
+        digest.update(b"KURINA-FILE-FP1\0")
+        digest.update(str(size).encode("ascii"))
+        with path.open("rb") as fh:
+            for offset in offsets:
+                fh.seek(offset)
+                digest.update(offset.to_bytes(8, "big", signed=False))
+                digest.update(fh.read(chunk_size))
+        return digest.hexdigest()
+    except OSError:
+        return ""
+
+
 def blank_manifest(profile: dict) -> dict:
     return {
         "schema": MANIFEST_SCHEMA,
@@ -2167,34 +2264,36 @@ def blank_manifest(profile: dict) -> dict:
 
 
 def load_manifest(output_root: Path, profile: dict) -> dict:
-    path = manifest_path(output_root)
-    if not path.exists():
-        return blank_manifest(profile)
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        # Never trust or destroy an unreadable manifest. Start an in-memory blank
-        # one and let the audit surface the unreadable file to the user.
-        return blank_manifest(profile)
-    if not isinstance(data, dict):
-        return blank_manifest(profile)
-    schema = int(data.get("schema", 0) or 0)
-    if schema not in {1, MANIFEST_SCHEMA}:
-        return blank_manifest(profile)
-    # v0.4 manifests (schema 1) contain compatible episode records. Upgrade them
-    # in memory so a known-good v0.4 processing history is never discarded.
-    if schema == 1:
-        data["schema"] = MANIFEST_SCHEMA
-    data.setdefault("episodes", {})
-    return data
+    # The central-workspace manifest remains authoritative when present. A
+    # persistent Application Support mirror is the fallback so processing
+    # provenance survives deletion/movement of Kurina Output.
+    candidates = [manifest_path(output_root), persistent_manifest_path(profile)]
+    for path in candidates:
+        if not path.exists():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(data, dict):
+            continue
+        schema = int(data.get("schema", 0) or 0)
+        if schema not in {1, MANIFEST_SCHEMA}:
+            continue
+        if schema == 1:
+            data["schema"] = MANIFEST_SCHEMA
+        data.setdefault("episodes", {})
+        return data
+    return blank_manifest(profile)
 
 
 def save_manifest(output_root: Path, manifest: dict) -> None:
     output_root.mkdir(parents=True, exist_ok=True)
-    path = manifest_path(output_root)
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temp.replace(path)
+    _atomic_write_json(manifest_path(output_root), manifest)
+    # Mirror every validated processing record outside the disposable output
+    # workspace. Recovery can therefore identify an episode even after the user
+    # moves the media to a NAS and deletes the original source/output folder.
+    _atomic_write_json(_persistent_manifest_path_from_manifest(manifest), manifest)
 
 
 def manifest_entries_for_episode(manifest: dict, key: str) -> List[dict]:
@@ -2239,6 +2338,7 @@ def make_processing_record(plan: EpisodePlan, output_path: Path, action: str, re
         "source_segment_uid": sig["segment_uid"],
         "output_path": str(output_path.resolve()),
         "output_size": output_size,
+        "output_fingerprint": lightweight_file_fingerprint(output_path),
         "validation": "passed",
         "quality_status": plan.quality_status.lower(),
         "missing_preferred": list(plan.incomplete),
@@ -6413,6 +6513,364 @@ def post_fix_completion_menu(profile: dict, output_root: Path) -> None:
         print("Invalid selection.")
 
 
+def _managed_output_media_files(output_root: Path) -> List[Path]:
+    """Return episode MKVs owned by Kurina's central workspace.
+
+    Version snapshots are intentionally excluded: they are retained historical
+    artefacts, not the canonical library-facing result that gates REMUX success.
+    """
+    if not output_root.exists():
+        return []
+    result: List[Path] = []
+    try:
+        for path in output_root.rglob("*"):
+            if not path.is_file() or path.suffix.lower() != ".mkv":
+                continue
+            try:
+                rel = path.relative_to(output_root)
+            except ValueError:
+                continue
+            if VERSIONS_DIRNAME in rel.parts:
+                continue
+            result.append(path)
+    except OSError:
+        pass
+    return sorted(result, key=lambda item: str(item).casefold())
+
+
+def _manifest_records_from_data(manifest: dict) -> List[dict]:
+    records: List[dict] = []
+    episodes = manifest.get("episodes", {}) if isinstance(manifest, dict) else {}
+    if not isinstance(episodes, dict):
+        return records
+    for node in episodes.values():
+        if not isinstance(node, dict):
+            continue
+        canonical = node.get("canonical")
+        if isinstance(canonical, dict):
+            records.append(dict(canonical))
+        history = node.get("history", [])
+        if isinstance(history, list):
+            records.extend(dict(item) for item in history if isinstance(item, dict))
+    return records
+
+
+def _managed_identity_for_naming_audit(
+    path: Path,
+    profile: dict,
+    titles: TitleDB,
+    records: List[dict],
+) -> Tuple[Optional[RecoveryIdentity], str]:
+    """Resolve identity without reading/re-encoding video for naming repair.
+
+    Canonical-looking names use their explicit SxxEyy token. Opaque Samba hash2
+    aliases are accepted only when the deterministic forward mapping points to
+    exactly one historical Kurina filename. No size-only guessing is used here.
+    """
+    identity = _recovery_identity_from_filename(path, profile, titles)
+    if identity is not None:
+        return identity, "episode token"
+    if looks_like_opaque_episode_name(path):
+        evidence = manifest_mangled_name_evidence(
+            path=path,
+            records=records,
+            title_lookup=titles.by_season_episode,
+        )
+        decision = resolve_recovery_evidence(path, evidence, ["opaque managed filename"])
+        if decision.identity is not None and decision.confidence == "CERTAIN":
+            return decision.identity, "exact Samba/Synology hash2 provenance"
+    return None, ""
+
+
+def managed_output_naming_audit(
+    script_dir: Path,
+    output_root: Path,
+    profile: dict,
+    titles: TitleDB,
+    manifest: Optional[dict] = None,
+) -> Tuple[List[dict], List[str]]:
+    """Audit the canonical managed result for deterministic filename problems.
+
+    Returns (safe_repairs, blockers). A safe repair always has one identified
+    episode and one unique canonical destination. Anything ambiguous is a
+    blocker and prevents Kurina from declaring REMUX SUCCESSFUL.
+    """
+    manifest = manifest if isinstance(manifest, dict) else load_manifest(output_root, profile)
+    records = _manifest_records_from_data(manifest)
+    # Historical text logs are a fallback for pre-persistent-manifest builds.
+    records.extend(recovery_processing_report_records(script_dir, profile))
+
+    repairs: List[dict] = []
+    blockers: List[str] = []
+    destination_sources: Dict[str, List[Path]] = {}
+
+    files = _managed_output_media_files(output_root)
+    if not files:
+        blockers.append("No managed MKV outputs were found after processing")
+        return repairs, blockers
+
+    for path in files:
+        if path.name.lower().endswith(".partial.mkv") or ".partial." in path.name.lower():
+            blockers.append(f"Unfinalised PARTIAL output remains: {path}")
+            continue
+
+        identity, identity_source = _managed_identity_for_naming_audit(path, profile, titles, records)
+        if identity is None:
+            blockers.append(f"Managed MKV could not be tied safely to an episode identity: {path}")
+            continue
+
+        title = str(titles.by_season_episode.get(identity.key) or identity.title or "").strip()
+        expected = render_output_path(
+            output_root,
+            profile,
+            EpisodeIdentity(
+                absolute=identity.absolute,
+                season=identity.season,
+                episode=identity.episode,
+                title=title,
+            ),
+        )
+        if expected is None:
+            blockers.append(f"Could not render canonical path for {identity.code}: {path}")
+            continue
+
+        destination_sources.setdefault(str(expected).casefold(), []).append(path)
+        # pathlib equality is lexical enough here; safe_rename_file handles
+        # case-only changes on case-insensitive macOS volumes.
+        if path != expected:
+            repairs.append({
+                "source": path,
+                "destination": expected,
+                "season": identity.season,
+                "episode": identity.episode,
+                "title": title,
+                "reason": identity_source,
+            })
+
+    duplicate_destinations = {
+        key: paths for key, paths in destination_sources.items() if len(paths) > 1
+    }
+    if duplicate_destinations:
+        for paths in duplicate_destinations.values():
+            names = ", ".join(str(path) for path in paths)
+            blockers.append(f"Multiple managed files resolve to one canonical episode destination: {names}")
+        blocked_sources = {str(path) for paths in duplicate_destinations.values() for path in paths}
+        repairs = [row for row in repairs if str(row["source"]) not in blocked_sources]
+
+    # A destination occupied by a different source is never replaced.
+    safe_repairs: List[dict] = []
+    for row in repairs:
+        source = Path(row["source"])
+        destination = Path(row["destination"])
+        if destination.exists() and destination != source:
+            blockers.append(
+                f"Naming repair target already exists for S{row['season']:02d}E{row['episode']:02d}: {destination}"
+            )
+            continue
+        # Automatic closed-loop mutation is deliberately constrained to the
+        # local Kurina-managed workspace. Never repair a network/NAS path here.
+        if not path_is_inside(source, output_root) or not path_is_inside(destination, output_root):
+            blockers.append(f"Naming repair escaped the managed output boundary: {source}")
+            continue
+        if source.parent != destination.parent:
+            blockers.append(
+                f"Canonical folder differs for S{row['season']:02d}E{row['episode']:02d}; automatic file move withheld: "
+                f"{source.parent.name} → {destination.parent.name}"
+            )
+            continue
+        safe_repairs.append(row)
+
+    return safe_repairs, blockers
+
+
+def _record_manifest_naming_repair(
+    manifest: dict,
+    *,
+    season: int,
+    episode: int,
+    source: Path,
+    destination: Path,
+    reason: str,
+) -> bool:
+    key = f"S{int(season):02d}E{int(episode):02d}"
+    node = manifest.get("episodes", {}).get(key, {}) if isinstance(manifest, dict) else {}
+    if not isinstance(node, dict):
+        return False
+    record = node.get("canonical")
+    if not isinstance(record, dict):
+        return False
+    history = record.setdefault("naming_history", [])
+    if not isinstance(history, list):
+        history = []
+        record["naming_history"] = history
+    history.append({
+        "renamed_at": datetime.now().isoformat(timespec="seconds"),
+        "app_version": APP_VERSION,
+        "from": str(source),
+        "to": str(destination),
+        "reason": reason,
+    })
+    try:
+        record["output_path"] = str(destination.resolve())
+        record["output_size"] = int(destination.stat().st_size)
+    except OSError:
+        record["output_path"] = str(destination)
+    record["output_fingerprint"] = lightweight_file_fingerprint(destination)
+    return True
+
+
+def repair_managed_output_naming(
+    output_root: Path,
+    profile: dict,
+    manifest: dict,
+    repairs: List[dict],
+) -> Tuple[int, List[str]]:
+    """Apply only deterministic same-folder naming repairs inside Kurina Output."""
+    if network_mount_for_path(output_root):
+        return 0, ["Automatic naming repair is disabled because the Kurina output root is on a network mount"]
+
+    success = 0
+    failures: List[str] = []
+    manifest_changed = False
+    for row in repairs:
+        source = Path(row["source"])
+        destination = Path(row["destination"])
+        ok, message = safe_rename_file(source, destination)
+        if not ok:
+            failures.append(message)
+            print(red(f"  ⚠ {message}"))
+            continue
+        success += 1
+        print(green(f"  ✓ {source.name} → {destination.name}"))
+        manifest_changed = _record_manifest_naming_repair(
+            manifest,
+            season=int(row["season"]),
+            episode=int(row["episode"]),
+            source=source,
+            destination=destination,
+            reason=str(row.get("reason") or "deterministic canonical naming audit"),
+        ) or manifest_changed
+
+    if manifest_changed:
+        save_manifest(output_root, manifest)
+    return success, failures
+
+
+def _closed_loop_assessment_blockers(
+    script_dir: Path,
+    profile: dict,
+    output_root: Path,
+    verification_started: str,
+) -> Tuple[List[str], int]:
+    """Turn the final read-only assessment into a success gate.
+
+    Missing *preferred* content may be an explicitly accepted pre-flight
+    limitation and therefore does not make the remux operation fail. Critical
+    content, selection ambiguity, non-canonical normalisation and unidentified
+    managed media do.
+    """
+    state = load_assessment_state(script_dir, profile, output_root, "batch")
+    if not state:
+        return ["No current final assessment state was produced"], 0
+    assessed_at = str(state.get("assessed_at") or "")
+    if not assessed_at or assessed_at < verification_started:
+        return ["Final assessment state is stale; Kurina will not reuse an older PASS"], 0
+    try:
+        state_root = Path(str(state.get("library_path") or "")).resolve()
+        if state_root != output_root.resolve():
+            return ["Final assessment state belongs to a different output folder"], 0
+    except Exception:
+        return ["Final assessment state has an invalid output-folder identity"], 0
+    scope = state.get("scope", {}) if isinstance(state.get("scope", {}), dict) else {}
+    if scope.get("type") != "batch":
+        return ["Final assessment state is not a selected-batch verification"], 0
+
+    counts = state.get("counts", {}) if isinstance(state.get("counts", {}), dict) else {}
+    blockers: List[str] = []
+    checks = [
+        ("quality_critical", "critical quality-control episode(s)"),
+        ("content_critical", "critical/required content issue(s)"),
+        ("normalisation_needed", "episode(s) still needing straightforward normalisation"),
+        ("normalisation_review", "episode(s) still needing selection/safety review"),
+        ("additional_review_files", "unexpected/unidentified managed media file(s)"),
+    ]
+    for key, label in checks:
+        try:
+            count = int(counts.get(key, 0) or 0)
+        except (TypeError, ValueError):
+            count = 0
+        if count:
+            blockers.append(f"Final assessment reports {count} {label}")
+    try:
+        known_limitations = int(counts.get("content_incomplete", 0) or 0)
+    except (TypeError, ValueError):
+        known_limitations = 0
+    return blockers, known_limitations
+
+
+def closed_loop_remux_verification(
+    script_dir: Path,
+    output_root: Path,
+    profile: dict,
+    titles: TitleDB,
+    manifest: dict,
+) -> bool:
+    """Assess → repair deterministic naming → reassess → gate REMUX success."""
+    verification_started = datetime.now().isoformat(timespec="seconds")
+    print("\nVERIFYING KURINA OUTPUT")
+    print("Kurina is assessing the managed remux result before it can be declared successful.")
+    assess_existing_library(script_dir, library_root=output_root, scope_choice="batch", post_actions=False)
+
+    repairs, blockers = managed_output_naming_audit(script_dir, output_root, profile, titles, manifest)
+    if repairs:
+        print(orange(f"\n◐ NAMING CONVENTION ISSUE IDENTIFIED — {len(repairs)} file(s) can be repaired deterministically"))
+        fixed, failures = repair_managed_output_naming(output_root, profile, manifest, repairs)
+        blockers.extend(failures)
+        if fixed:
+            print(f"\nREASSESSING KURINA OUTPUT AFTER NAMING REPAIR ({fixed} repaired)")
+            assess_existing_library(script_dir, library_root=output_root, scope_choice="batch", post_actions=False)
+
+    remaining_repairs, remaining_blockers = managed_output_naming_audit(
+        script_dir, output_root, profile, titles, manifest
+    )
+    blockers.extend(remaining_blockers)
+    if remaining_repairs:
+        blockers.extend(
+            f"Naming still differs from canonical convention: {Path(row['source']).name} → {Path(row['destination']).name}"
+            for row in remaining_repairs
+        )
+
+    assessment_blockers, known_limitations = _closed_loop_assessment_blockers(
+        script_dir, profile, output_root, verification_started
+    )
+    blockers.extend(assessment_blockers)
+    if known_limitations:
+        print(orange(
+            f"◐ Final assessment retains {known_limitations} known pre-flight content limitation(s) "
+            "(preferred content absent from source); remux integrity/naming can still pass."
+        ))
+
+    # Keep output readable and deterministic. Dedupe repeated blocker strings
+    # from the pre/post repair pass without hiding distinct failures.
+    unique_blockers: List[str] = []
+    seen = set()
+    for item in blockers:
+        if item not in seen:
+            seen.add(item)
+            unique_blockers.append(item)
+
+    if unique_blockers:
+        print(red("\n⚠ MANAGED OUTPUT VERIFICATION FAILED — REMUX will not be marked successful"))
+        for item in unique_blockers[:20]:
+            print(red(f"  ⚠ {item}"))
+        if len(unique_blockers) > 20:
+            print(red(f"  ...and {len(unique_blockers) - 20} more"))
+        return False
+
+    print(green("\n✓ FINAL ASSESSMENT: managed output naming is canonical and no orphan/PARTIAL MKV remains."))
+    return True
+
+
 def _episode_row_is_naming_only(row: dict) -> bool:
     if row.get("presence") != "PRESENT" or row.get("content") != "COMPLETE":
         return False
@@ -6917,6 +7375,10 @@ def recovery_manifest_paths(target: Path, profile: dict) -> List[Path]:
         candidates.append(resolve_output_root(target, profile) / MANIFEST_FILENAME)
     except Exception:
         pass
+    try:
+        candidates.append(persistent_manifest_path(profile))
+    except Exception:
+        pass
 
     result: List[Path] = []
     seen = set()
@@ -6969,6 +7431,106 @@ def recovery_manifest_records(paths: Iterable[Path]) -> List[dict]:
                 copy["_manifest_path"] = str(manifest_file)
                 records.append(copy)
     return records
+
+
+def recovery_processing_report_records(script_dir: Path, profile: dict) -> List[dict]:
+    """Recover historical episode→filename provenance from Kurina processing logs.
+
+    Older builds did not mirror the processing manifest into Application Support,
+    but their text Processing Logs often survive there.  They contain the exact
+    canonical long filename Kurina intended before an SMB server potentially
+    exposed it through a mangled 8.3 alias.  Treat these rows as provenance only;
+    no size/content claim is inferred from a text log.
+    """
+    roots: List[Path] = [processing_reports_dir(profile)]
+
+    # v0.6.2.1 deliberately split metadata identity from the yearless library
+    # name. Historical reports may therefore live under either `Sugar` or
+    # `Sugar (2024)`. Search each exact identity-derived report container.
+    names = {
+        safe_series_folder_name(display_series_name(profile)),
+        safe_series_folder_name(str(profile.get("show_name") or "")),
+        safe_series_folder_name(str(profile.get("profile_name") or "")),
+    }
+    for name in names:
+        if name and name != "Series":
+            roots.append(reports_dir() / name / "Processing")
+
+    # A few very old portable builds kept reports beside the application. Search
+    # only likely series folders, never arbitrary user media.
+    legacy_reports = script_dir / "Reports"
+    for name in names:
+        if name and name != "Series":
+            roots.append(legacy_reports / name / "Processing")
+
+    logs: List[Path] = []
+    seen_logs = set()
+    for root in roots:
+        if not root.exists():
+            continue
+        try:
+            candidates = list(root.rglob("Processing Log.txt"))
+        except OSError:
+            candidates = []
+        for log in candidates:
+            try:
+                key = str(log.resolve())
+            except OSError:
+                key = str(log)
+            if key not in seen_logs:
+                seen_logs.add(key)
+                logs.append(log)
+
+    records: List[dict] = []
+    seen = set()
+    # Current logs use the Unicode arrow; accept ASCII arrows as well so this
+    # remains backwards compatible with hand-copied/older diagnostic logs.
+    pattern = re.compile(
+        r"(?:→|->)\s*S0*(\d{1,2})E0*(\d{1,3})\s*(?:→|->)\s*(.+?\.mkv)\s*$",
+        re.IGNORECASE,
+    )
+    for log in logs:
+        try:
+            text = log.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            match = pattern.search(line)
+            if not match:
+                continue
+            season, episode = int(match.group(1)), int(match.group(2))
+            output_name = match.group(3).strip()
+            signature = (season, episode, output_name.casefold())
+            if signature in seen:
+                continue
+            seen.add(signature)
+            records.append({
+                "season": season,
+                "episode": episode,
+                "output_path": output_name,
+                "_report_path": str(log),
+                "_provenance": "processing-report",
+            })
+    return records
+
+
+def _recovery_manifest_fingerprint_evidence(path: Path, records: List[dict], titles: TitleDB) -> List[RecoveryEvidence]:
+    """Match future orphan files against Kurina's persistent sampled fingerprint."""
+    fingerprint = lightweight_file_fingerprint(path)
+    if not fingerprint:
+        return []
+    matches: List[RecoveryIdentity] = []
+    for record in records:
+        if str(record.get("output_fingerprint") or "") != fingerprint:
+            continue
+        identity = _recovery_identity_from_record(record, titles)
+        if identity is not None:
+            matches.append(identity)
+    unique = {item.key: item for item in matches}
+    if len(unique) != 1:
+        return []
+    identity = next(iter(unique.values()))
+    return [RecoveryEvidence(identity, 100, f"Persistent Kurina file fingerprint exactly matches {identity.code}", "output-fingerprint")]
 
 
 def _recovery_identity_from_record(record: dict, titles: TitleDB) -> Optional[RecoveryIdentity]:
@@ -7377,7 +7939,7 @@ def recover_incomplete_outputs(script_dir: Path, target: Optional[Path] = None) 
         return 0
     profile = apply_media_policy(profile)
     if media_kind(profile) != "series":
-        print("Recovery v0.6.2.2 is episodic-only. No media was changed.")
+        print("Recovery v0.6.2.3 is episodic-only. No media was changed.")
         return 0
     try:
         titles = load_titles(script_dir, profile)
@@ -7393,6 +7955,11 @@ def recover_incomplete_outputs(script_dir: Path, target: Optional[Path] = None) 
 
     manifest_files = recovery_manifest_paths(target, profile)
     records = recovery_manifest_records(manifest_files)
+    report_records = recovery_processing_report_records(script_dir, profile)
+    if report_records:
+        # Report rows supplement manifests; domain evidence de-duplicates by
+        # identity and only accepts an exact deterministic alias match.
+        records.extend(report_records)
     known: Dict[Tuple[int, int], Path] = {}
     candidate_rows: List[Tuple[Path, bool, List[str], dict]] = []
 
@@ -7400,6 +7967,7 @@ def recover_incomplete_outputs(script_dir: Path, target: Optional[Path] = None) 
     print(f"Target: {target}")
     print(f"MKVs inspected: {len(files)}" + (f" · ignored recognised extras: {len(ignored_extras)}" if ignored_extras else ""))
     print(f"Historical Kurina manifests found: {len(manifest_files)}")
+    print(f"Historical processing-log filename records: {len(report_records)}")
 
     for idx, path in enumerate(files, 1):
         tagged = has_incomplete_finder_tag(path)
@@ -7451,6 +8019,12 @@ def recover_incomplete_outputs(script_dir: Path, target: Optional[Path] = None) 
             tagged_incomplete=tagged,
             title_lookup=titles.by_season_episode,
         ))
+        evidence.extend(manifest_mangled_name_evidence(
+            path=path,
+            records=records,
+            title_lookup=titles.by_season_episode,
+        ))
+        evidence.extend(_recovery_manifest_fingerprint_evidence(path, records, titles))
         identity = _recovery_identity_from_filename(path, profile, titles)
         if identity is not None:
             evidence.append(RecoveryEvidence(identity, 96, f"The filename/folder itself maps directly to {identity.code}", "filename"))
@@ -7725,19 +8299,52 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
         log(f"Processing log: {process_log_path}")
         log(f"Central manifest: {manifest_path(output_root)}")
 
-    print("\n" + (green(f"✓ Batch complete: {success}/{len(targets)} validated outputs") if success == len(targets) else orange(f"◐ Batch completed with attention needed: {success}/{len(targets)} succeeded")))
+    processing_complete = success == len(targets)
+    print("\n" + (
+        green(f"✓ REMUX PHASE COMPLETE: {success}/{len(targets)} outputs passed media validation")
+        if processing_complete
+        else orange(f"◐ REMUX PHASE INCOMPLETE: {success}/{len(targets)} outputs passed media validation")
+    ))
     print(f"Kurina Output: {output_root}")
+
+    verification_clean = False
+    if success:
+        try:
+            verification_clean = closed_loop_remux_verification(
+                script_dir, output_root, profile, titles, manifest
+            )
+        except Exception as exc:
+            print(red(f"\n⚠ MANAGED OUTPUT VERIFICATION ERROR: {type(exc).__name__}: {exc}"))
+            verification_clean = False
+
+    final_success = processing_complete and verification_clean
     try:
         from kurina.storage.database import default_database
-        default_database().record_action(os.environ.get("KURINA_SESSION_ID"), "remux", f"Remux processed {success}/{len(targets)} episode(s)", "complete" if success == len(targets) else "partial", {"output_root": str(output_root)})
+        default_database().record_action(
+            os.environ.get("KURINA_SESSION_ID"),
+            "remux",
+            f"Remux processed {success}/{len(targets)} episode(s); closed-loop verification {'passed' if verification_clean else 'failed'}",
+            "complete" if final_success else "partial",
+            {"output_root": str(output_root), "verification_clean": verification_clean},
+        )
     except Exception:
         pass
-    if success:
-        print("\nVERIFYING KURINA OUTPUT")
-        print("Kurina is automatically checking the managed output created by this workflow.")
-        assess_existing_library(script_dir, library_root=output_root, scope_choice="batch", post_actions=False)
-        print(green("✓ Managed-output verification complete."))
+
+    if final_success:
+        print("\n" + "=" * 74)
+        print(green("✓ REMUX SUCCESSFUL"))
+        print(green("✓ Remux complete → assessed → naming compliant → final assessment clean"))
+        print("=" * 74)
         post_fix_completion_menu(profile, output_root)
+    else:
+        print("\n" + "=" * 74)
+        print(red("⚠ REMUX NEEDS ATTENTION"))
+        if not processing_complete:
+            print(red(f"⚠ Media processing succeeded for only {success}/{len(targets)} target(s)."))
+        if success and not verification_clean:
+            print(red("⚠ Managed-output verification did not reach a clean final state."))
+        print("Kurina has deliberately NOT declared this batch successful.")
+        print("=" * 74)
     return 0
 
 

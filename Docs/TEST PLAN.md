@@ -1,4 +1,21 @@
-# Kurina v0.6.2.2 Test Plan
+# Kurina v0.6.2.3 Test Plan
+
+
+## v0.6.2.3 naming / recovery / closed-loop gates
+
+1. All 21 real observed Synology short aliases from the supplied Naruto / One Piece / Dragon Ball reports reproduce exactly from the historical intended filenames using Samba hash2.
+2. `DARF9G~R.MKV` resolves deterministically to Dragon Ball S04E01 — Who is Fortuneteller Baba? without source media.
+3. `DI1Z7Q~5.MKV` resolves deterministically to Dragon Ball S04E15 — Which Way to Papaya Island? without source media.
+4. Question marks and all other Windows/SMB-reserved filename characters cannot survive canonical title/final-filename rendering.
+5. A deliberately unsafe custom filename pattern is made portable at the final rendering boundary.
+6. Historical Processing Logs can supply intended long-filename provenance when an old manifest is insufficient.
+7. Yearful historical report containers (e.g. Sugar (2024)) remain discoverable after the yearless library-name boundary.
+8. Processing manifests are mirrored persistently and remain loadable after the local output manifest is removed/moved.
+9. Closed-loop naming audit can rename an unsafe local managed filename to its canonical portable form and reaches a clean second audit.
+10. Closed-loop naming audit can repair an exact Samba hash2 alias from manifest provenance without original source media.
+11. Unidentified managed MKVs block success instead of being guessed.
+12. Final assessment gate permits explicitly accepted missing-preferred-content limitations but blocks critical/normalisation/unidentified-media issues.
+13. All protected remux/validation/atomic-processing functions remain unchanged.
 
 
 ## v0.6.2.2 recovery gates

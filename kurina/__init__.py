@@ -1,3 +1,3 @@
-"""Kurina v0.6.2.2 — read-only orphan/incomplete episode recovery."""
+"""Kurina v0.6.2.3 — SMB-safe canonical naming and closed-loop remux verification."""
 
-__version__ = "0.6.2.2"
+__version__ = "0.6.2.3"

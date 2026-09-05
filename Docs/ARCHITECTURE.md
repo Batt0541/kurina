@@ -1,6 +1,23 @@
-# Kurina v0.6.2.2 — General Media Intelligence Architecture
+# Kurina v0.6.2.3 — General Media Intelligence Architecture
 
 v0.6 extends the v0.5 lifecycle without creating a second media engine.
+
+
+## Portable naming + closed-loop success boundary (v0.6.2.3)
+
+Library presentation is now explicitly a cross-filesystem contract. Canonical series, season and episode components are rendered through an SMB/Windows-portable naming boundary before media is written; the final filename stem is sanitised again after the user naming pattern is applied. This prevents Samba/Synology from exposing a valid long filename as an opaque hash2 alias because of reserved punctuation.
+
+Episodic Remux uses a closed-loop success gate:
+
+`Execute → validate media → assess managed output → deterministically repair local naming-only errors → reassess → final assessment/audit gate → success`
+
+A successful mkvmerge process is therefore necessary but no longer sufficient for `REMUX SUCCESSFUL`. Unidentified managed media, PARTIAL artefacts, naming collisions, critical content issues, unresolved selection/normalisation or stale verification state fail closed. Known missing-preferred-content limitations accepted during preflight remain visible quality debt rather than being confused with processing failure. Automatic repair is limited to the local Kurina-managed workspace; NAS/SMB source/library media remains read-only.
+
+Processing provenance is mirrored independently of the disposable output folder under Application Support. New validated outputs also carry a lightweight sampled content fingerprint in the manifest, allowing future recovery after moves/renames/source deletion.
+
+## Samba hash2 recovery provenance (v0.6.2.3)
+
+The 8.3-looking Synology aliases are deterministic representations, not random Kurina temp names. Recovery can forward-compute Samba hash2 from a historical intended filename and accept the match only when one episode identity is unique. Historical Processing Logs supplement old manifests for pre-persistent-state builds. Recover itself remains read-only.
 
 
 ## Read-only recovery boundary (v0.6.2.2)
