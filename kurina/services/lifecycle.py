@@ -79,3 +79,15 @@ class LifecycleService:
             except Exception:
                 finish_session(session, "failed")
                 raise
+
+
+    def recover(self, target: Path) -> int:
+        session = start_session(intent=Intent.RECOVER, target=target, scope_type=ScopeType.BATCH)
+        with _session_environment(session.id):
+            try:
+                result = self.engine.recover(target)
+                finish_session(session, "complete")
+                return result
+            except Exception:
+                finish_session(session, "failed")
+                raise

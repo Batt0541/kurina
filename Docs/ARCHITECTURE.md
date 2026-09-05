@@ -1,6 +1,17 @@
-# Kurina v0.6.1.2 — General Media Intelligence Architecture
+# Kurina v0.6.2.2 — General Media Intelligence Architecture
 
 v0.6 extends the v0.5 lifecycle without creating a second media engine.
+
+
+## Read-only recovery boundary (v0.6.2.2)
+
+Recovery is an identity-analysis path, not a mutation path:
+
+`Detect orphan → recover provenance → compare media identity → resolve confidence → propose canonical name → report`
+
+The workflow may read historical manifests, Matroska metadata, surviving source/reference media and the active TVDB cache. It never calls the rename/copy/remux/Finder-tag mutation paths. A normal `Kurina — Incomplete` Finder tag continues to represent missing preferred content and is only provenance support when the filename is also opaque/non-identifiable.
+
+Recovery evidence is ordered by identity strength: exact historical path / exact video identity, unique manifest provenance, embedded metadata, then conservative library-gap support. Near-tied evidence is UNKNOWN. The active episode-order representation and v0.6.2.1 yearless episodic library-name boundary are reused when proposing the canonical filename.
 
 ## Understand before policy
 

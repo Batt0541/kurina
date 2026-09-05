@@ -8,13 +8,29 @@ SERIES IDENTITY EVIDENCE (v0.6.2.1)
 - Unique exact TheTVDB title + year matches can resolve automatically.
 - If still unresolved, Kurina prompts for the series name rather than guessing from unrelated profiles.
 
-KURINA v0.6.2 — SERIES IDENTITY EVIDENCE TEST BUILD
+KURINA v0.6.2.2 — ORPHAN / INCOMPLETE EPISODE RECOVERY TEST BUILD
 ====================================================
 
 Kurina is a macOS-first local media-library intelligence, quality and normalisation system.
 v0.6 expands the validated episodic/anime foundation into policy-driven general TV and movie media
 without weakening the anime rules already proven in v0.5.x.
 
+
+
+WHAT CHANGED IN v0.6.2.2
+------------------------
+• Main menu now includes Recover — a read-only workflow for playable episodic MKVs with opaque/lost filenames.
+• Historical Kurina manifests are searched automatically; unique output byte-size provenance can recover an episode when filename identity is gone.
+• Matroska Track UID/embedded metadata provide additional evidence.
+• If ffmpeg is installed, Kurina can verify actual video identity against surviving source/reference episodes using two packet-fingerprint windows without re-encoding.
+• If needed, Kurina can ask for an original/source/reference folder; it only reads it.
+• Results are CERTAIN / HIGH / POSSIBLE / UNKNOWN and include the proposed canonical filename.
+• No recovery operation renames, moves, copies, remuxes, overwrites, deletes or Finder-tags media in this build.
+• Important: `Kurina — Incomplete` still means preferred content was missing from an otherwise valid output. The tag alone does not mean the remux/rename failed.
+
+FIRST RECOVERY TEST
+-------------------
+Choose the Naruto folder containing the strange files such as `NDSGHB~H.MKV` / `NWLMD~X.MKV` via Main Menu → Recover. Start with the old output folder itself so Kurina can find an ancestor manifest. If some files remain unresolved and you still have the original release/source folder, allow the optional reference-folder comparison.
 
 WHAT CHANGED IN v0.6.2
 ----------------------

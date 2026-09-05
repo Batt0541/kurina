@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kurina v0.6.2.1
+"""Kurina v0.6.2.2
 
 Conservative MKV normaliser for macOS + MKVToolNix.
 
@@ -43,8 +43,17 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from kurina.domain.recovery import (
+    RecoveryDecision,
+    RecoveryEvidence,
+    RecoveryIdentity,
+    looks_like_opaque_episode_name,
+    manifest_size_evidence,
+    resolve_recovery_evidence,
+)
+
 APP_NAME = "Kurina"
-APP_VERSION = "0.6.2.1"
+APP_VERSION = "0.6.2.2"
 LEGACY_APP_NAME = "Media Automator"
 
 MKVMERGE_CANDIDATES = [
@@ -6845,6 +6854,692 @@ def processing_history_menu(script_dir: Path) -> int:
         if replaced:
             print(f"  Replaced historical versions: {len(replaced)}")
     print(f"\nManifest: {manifest_path(output_root)}")
+    return 0
+
+
+
+# ---------- read-only orphan / incomplete episode recovery ----------
+
+_FFMPEG_CANDIDATES = [
+    "/opt/homebrew/bin/ffmpeg",
+    "/usr/local/bin/ffmpeg",
+    "/usr/bin/ffmpeg",
+]
+_RECOVERY_PROBE_CACHE: Dict[Tuple[str, int, int], dict] = {}
+_RECOVERY_HASH_CACHE: Dict[Tuple[str, int, int, int], str] = {}
+
+
+def find_ffmpeg() -> Optional[str]:
+    """Return an ffmpeg executable when available.
+
+    Recovery does not require ffmpeg for manifest-based provenance.  When it is
+    present, Kurina can additionally compare the actual video packet stream of
+    an orphan against surviving source/reference episodes without re-encoding.
+    """
+    from_path = shutil.which("ffmpeg")
+    if from_path:
+        return from_path
+    for candidate in _FFMPEG_CANDIDATES:
+        if Path(candidate).exists():
+            return candidate
+    return None
+
+
+def has_incomplete_finder_tag(path: Path) -> bool:
+    """Best-effort read of Kurina's Finder quality tag; never writes xattrs."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        raw = _macos_read_xattr(path, "com.apple.metadata:_kMDItemUserTags")
+        tags = plistlib.loads(raw) if raw else []
+        if not isinstance(tags, list):
+            return False
+        names = {str(tag).split("\n", 1)[0] for tag in tags}
+        return bool({INCOMPLETE_FINDER_TAG, LEGACY_INCOMPLETE_FINDER_TAG} & names)
+    except Exception:
+        return False
+
+
+def recovery_manifest_paths(target: Path, profile: dict) -> List[Path]:
+    """Find historical manifests around an old output plus the current workspace."""
+    candidates: List[Path] = []
+    current = target.resolve()
+    for _ in range(7):
+        candidates.append(current / MANIFEST_FILENAME)
+        if current.parent == current:
+            break
+        current = current.parent
+    try:
+        candidates.extend(target.rglob(MANIFEST_FILENAME))
+    except OSError:
+        pass
+    try:
+        candidates.append(resolve_output_root(target, profile) / MANIFEST_FILENAME)
+    except Exception:
+        pass
+
+    result: List[Path] = []
+    seen = set()
+    for path in candidates:
+        try:
+            key = str(path.resolve())
+        except OSError:
+            key = str(path)
+        if key in seen or not path.exists() or not path.is_file():
+            continue
+        seen.add(key)
+        result.append(path)
+    return result
+
+
+def recovery_manifest_records(paths: Iterable[Path]) -> List[dict]:
+    """Flatten canonical/history processing records without mutating manifests."""
+    records: List[dict] = []
+    seen = set()
+    for manifest_file in paths:
+        try:
+            data = json.loads(manifest_file.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        episodes = data.get("episodes", {}) if isinstance(data, dict) else {}
+        if not isinstance(episodes, dict):
+            continue
+        for node in episodes.values():
+            if not isinstance(node, dict):
+                continue
+            raw_records = []
+            canonical = node.get("canonical")
+            if isinstance(canonical, dict):
+                raw_records.append(canonical)
+            history = node.get("history", [])
+            if isinstance(history, list):
+                raw_records.extend(item for item in history if isinstance(item, dict))
+            for record in raw_records:
+                identity = (record.get("season"), record.get("episode"), record.get("absolute"))
+                signature = (
+                    identity,
+                    str(record.get("output_path") or ""),
+                    str(record.get("source_path") or ""),
+                    record.get("output_size"),
+                )
+                if signature in seen:
+                    continue
+                seen.add(signature)
+                copy = dict(record)
+                copy["_manifest_path"] = str(manifest_file)
+                records.append(copy)
+    return records
+
+
+def _recovery_identity_from_record(record: dict, titles: TitleDB) -> Optional[RecoveryIdentity]:
+    try:
+        season = int(record.get("season"))
+        episode = int(record.get("episode"))
+    except (TypeError, ValueError):
+        return None
+    if season < 0 or episode <= 0:
+        return None
+    absolute = record.get("absolute")
+    try:
+        absolute = int(absolute) if absolute is not None else None
+    except (TypeError, ValueError):
+        absolute = None
+    title = str(record.get("title") or titles.by_season_episode.get((season, episode), "") or "").strip()
+    return RecoveryIdentity(season=season, episode=episode, title=title, absolute=absolute)
+
+
+def _recovery_identity_from_filename(path: Path, profile: dict, titles: TitleDB) -> Optional[RecoveryIdentity]:
+    plan = EpisodePlan(source=path)
+    identify_episode(path, profile, titles, plan)
+    if plan.identity.season is None or plan.identity.episode is None:
+        return None
+    # Filename parsing may add review text for a release-folder mismatch.  The
+    # episodic token itself is still usable recovery evidence, but a complete
+    # absence of identity is never guessed around.
+    title = plan.identity.title or titles.by_season_episode.get((plan.identity.season, plan.identity.episode), "")
+    return RecoveryIdentity(
+        season=int(plan.identity.season),
+        episode=int(plan.identity.episode),
+        title=str(title or "").strip(),
+        absolute=plan.identity.absolute,
+    )
+
+
+def _recovery_probe(mkvmerge: str, path: Path) -> dict:
+    try:
+        st = path.stat()
+        key = (str(path.resolve()), int(st.st_size), int(st.st_mtime_ns))
+    except OSError:
+        return identify_mkv(mkvmerge, path)
+    if key not in _RECOVERY_PROBE_CACHE:
+        _RECOVERY_PROBE_CACHE[key] = identify_mkv(mkvmerge, path)
+    return _RECOVERY_PROBE_CACHE[key]
+
+
+def _recovery_duration_seconds(data: dict) -> Optional[float]:
+    props = data.get("container", {}).get("properties", {}) if isinstance(data, dict) else {}
+    raw = props.get("duration") if isinstance(props, dict) else None
+    try:
+        value = float(raw)
+        if value > 10_000_000:  # mkvmerge normally reports nanoseconds.
+            value /= 1_000_000_000.0
+        if value > 0:
+            return value
+    except (TypeError, ValueError):
+        pass
+    for text in props.get("other_duration", []) if isinstance(props, dict) else []:
+        match = re.search(r"(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)", str(text))
+        if not match:
+            continue
+        hours = int(match.group(1) or 0)
+        minutes = int(match.group(2))
+        seconds = float(match.group(3))
+        return hours * 3600 + minutes * 60 + seconds
+    return None
+
+
+def _recovery_video_signature(data: dict) -> dict:
+    for item in data.get("tracks", []) if isinstance(data, dict) else []:
+        if not isinstance(item, dict) or item.get("type") != "video":
+            continue
+        props = item.get("properties", {}) if isinstance(item.get("properties"), dict) else {}
+        return {
+            "codec": str(item.get("codec") or item.get("codec_id") or ""),
+            "dimensions": str(props.get("pixel_dimensions") or props.get("display_dimensions") or ""),
+            "uid": str(props.get("uid") or item.get("uid") or ""),
+            "default_duration": str(props.get("default_duration") or ""),
+        }
+    return {"codec": "", "dimensions": "", "uid": "", "default_duration": ""}
+
+
+def _recovery_embedded_text(data: dict) -> str:
+    values: List[str] = []
+    props = data.get("container", {}).get("properties", {}) if isinstance(data, dict) else {}
+    title = str(props.get("title") or "") if isinstance(props, dict) else ""
+    if title:
+        values.append(title)
+    for item in data.get("tracks", []) if isinstance(data, dict) else []:
+        props = item.get("properties", {}) if isinstance(item, dict) else {}
+        name = str(props.get("track_name") or "") if isinstance(props, dict) else ""
+        if name:
+            values.append(name)
+
+    def walk(value: Any) -> None:
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if str(key).lower() in {"name", "title", "string", "value"} and isinstance(child, str):
+                    values.append(child)
+                else:
+                    walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+
+    walk(data.get("chapters", []))
+    walk(data.get("global_tags", []))
+    return " | ".join(values)
+
+
+def _recovery_embedded_title_evidence(data: dict, titles: TitleDB) -> List[RecoveryEvidence]:
+    text = normalise_text(_recovery_embedded_text(data))
+    if not text:
+        return []
+    matches: List[RecoveryIdentity] = []
+    for pair, title in titles.by_season_episode.items():
+        norm = normalise_text(title)
+        if len(norm) < 6:
+            continue
+        if norm in text:
+            absolute = next((a for a, row in titles.by_absolute.items() if row[:2] == pair), None)
+            matches.append(RecoveryIdentity(pair[0], pair[1], title, absolute))
+    unique = {item.key: item for item in matches}
+    if len(unique) != 1:
+        return []
+    identity = next(iter(unique.values()))
+    return [RecoveryEvidence(identity, 84, f"Embedded Matroska metadata contains the exact episode title for {identity.code}", "embedded-title")]
+
+
+def _recovery_packet_hash(ffmpeg: str, path: Path, duration: Optional[float], position: int) -> str:
+    """Hash a tiny stream-copy window of video packets; no frame is re-encoded."""
+    try:
+        st = path.stat()
+        key = (str(path.resolve()), int(st.st_size), int(st.st_mtime_ns), int(position))
+    except OSError:
+        return ""
+    if key in _RECOVERY_HASH_CACHE:
+        return _RECOVERY_HASH_CACHE[key]
+    if duration and duration > 30:
+        fraction = 0.53 if position == 1 else 0.27
+        start = max(5.0, min(duration - 8.0, duration * fraction))
+    else:
+        start = 5.0 if position == 1 else 1.0
+    base = [
+        ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", f"{start:.3f}",
+        "-i", str(path), "-map", "0:v:0", "-c:v", "copy", "-an", "-sn", "-dn",
+        "-t", "3.0",
+    ]
+    commands = [
+        base + ["-f", "hash", "-hash", "sha256", "-"],
+        base + ["-f", "md5", "-"],
+    ]
+    value = ""
+    for command in commands:
+        try:
+            proc = subprocess.run(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=45,
+            )
+        except Exception:
+            continue
+        if proc.returncode != 0:
+            continue
+        line = next((line.strip() for line in proc.stdout.splitlines() if "=" in line), "")
+        if line:
+            value = line.split("=", 1)[1].strip().lower()
+            break
+    _RECOVERY_HASH_CACHE[key] = value
+    return value
+
+
+def _recovery_reference_rows(
+    target: Path,
+    profile: dict,
+    titles: TitleDB,
+    records: List[dict],
+    extra_root: Optional[Path] = None,
+) -> List[dict]:
+    rows: List[dict] = []
+    seen = set()
+
+    def add(path: Path, identity: Optional[RecoveryIdentity], origin: str) -> None:
+        if identity is None or not path.exists() or not path.is_file() or path.suffix.lower() not in SUPPORTED_MEDIA_EXTENSIONS:
+            return
+        try:
+            key = str(path.resolve())
+        except OSError:
+            key = str(path)
+        if key in seen:
+            return
+        seen.add(key)
+        rows.append({"path": path, "identity": identity, "origin": origin})
+
+    for record in records:
+        identity = _recovery_identity_from_record(record, titles)
+        source = str(record.get("source_path") or "").strip()
+        if source:
+            add(Path(source).expanduser(), identity, "recorded source")
+        output = str(record.get("output_path") or "").strip()
+        if output:
+            add(Path(output).expanduser(), identity, "recorded output")
+
+    roots = [target]
+    if extra_root is not None:
+        roots.append(extra_root)
+    for root in roots:
+        try:
+            files = discover_media_files(root)
+        except OSError:
+            files = []
+        for path in files:
+            add(path, _recovery_identity_from_filename(path, profile, titles), "selected reference folder" if root == extra_root else "named local episode")
+    return rows
+
+
+def _recovery_content_evidence(
+    mkvmerge: str,
+    ffmpeg: Optional[str],
+    orphan: Path,
+    orphan_data: dict,
+    references: List[dict],
+) -> List[RecoveryEvidence]:
+    """Compare the orphan to known-identity media using read-only signatures."""
+    orphan_video = _recovery_video_signature(orphan_data)
+    orphan_duration = _recovery_duration_seconds(orphan_data)
+    uid_matches: List[RecoveryIdentity] = []
+    candidates: List[Tuple[dict, dict, Optional[float]]] = []
+
+    for row in references:
+        ref_path = row["path"]
+        try:
+            if ref_path.resolve() == orphan.resolve():
+                continue
+        except OSError:
+            pass
+        try:
+            ref_data = _recovery_probe(mkvmerge, ref_path)
+        except Exception:
+            continue
+        ref_video = _recovery_video_signature(ref_data)
+        ref_duration = _recovery_duration_seconds(ref_data)
+        if orphan_video.get("uid") and ref_video.get("uid") and orphan_video["uid"] == ref_video["uid"]:
+            uid_matches.append(row["identity"])
+            continue
+        if orphan_video.get("codec") and ref_video.get("codec") and orphan_video["codec"] != ref_video["codec"]:
+            continue
+        if orphan_video.get("dimensions") and ref_video.get("dimensions") and orphan_video["dimensions"] != ref_video["dimensions"]:
+            continue
+        if orphan_duration is not None and ref_duration is not None and abs(orphan_duration - ref_duration) > 2.0:
+            continue
+        candidates.append((row, ref_data, ref_duration))
+
+    uid_unique = {item.key: item for item in uid_matches}
+    if len(uid_unique) == 1:
+        identity = next(iter(uid_unique.values()))
+        return [RecoveryEvidence(identity, 99, f"Matroska video Track UID exactly matches a known {identity.code} source/reference", "video-track-uid")]
+
+    if not ffmpeg or not candidates:
+        return []
+
+    orphan_mid = _recovery_packet_hash(ffmpeg, orphan, orphan_duration, 1)
+    if not orphan_mid:
+        return []
+    midpoint_matches: List[Tuple[RecoveryIdentity, Path, Optional[float]]] = []
+    for row, _data, duration in candidates:
+        ref_hash = _recovery_packet_hash(ffmpeg, row["path"], duration, 1)
+        if ref_hash and ref_hash == orphan_mid:
+            midpoint_matches.append((row["identity"], row["path"], duration))
+    if not midpoint_matches:
+        return []
+
+    # Confirm a second independent packet window before calling content identity certain.
+    orphan_second = _recovery_packet_hash(ffmpeg, orphan, orphan_duration, 2)
+    verified: List[RecoveryIdentity] = []
+    if orphan_second:
+        for identity, ref_path, duration in midpoint_matches:
+            second = _recovery_packet_hash(ffmpeg, ref_path, duration, 2)
+            if second and second == orphan_second:
+                verified.append(identity)
+    unique = {item.key: item for item in verified}
+    if len(unique) == 1:
+        identity = next(iter(unique.values()))
+        return [RecoveryEvidence(identity, 100, f"Two independent video packet fingerprints exactly match known {identity.code} media", "video-content")]
+    return []
+
+
+def _recovery_candidate_reason(path: Path, profile: dict, titles: TitleDB, tagged: bool) -> List[str]:
+    reasons: List[str] = []
+    identity = _recovery_identity_from_filename(path, profile, titles)
+    if tagged:
+        reasons.append("Carries Kurina's Incomplete Finder tag")
+    if looks_like_opaque_episode_name(path):
+        reasons.append("Filename looks opaque/generated rather than canonical")
+    if identity is None:
+        reasons.append("No episode identity can be parsed from the filename/folder")
+    if path.name.endswith(".PARTIAL.mkv"):
+        reasons.append("Kurina .PARTIAL output")
+    return reasons
+
+
+def _recovery_gap_evidence(
+    candidates: List[Path],
+    known: Dict[Tuple[int, int], Path],
+    titles: TitleDB,
+) -> Dict[Path, List[RecoveryEvidence]]:
+    """Use a one-file/one-gap case as supporting evidence only, never primary proof."""
+    result: Dict[Path, List[RecoveryEvidence]] = {path: [] for path in candidates}
+    if len(candidates) != 1 or not known:
+        return result
+    seasons = [season for season, _episode in known]
+    season = max(set(seasons), key=seasons.count)
+    present = sorted(episode for (s, episode) in known if s == season)
+    if len(present) < 2:
+        return result
+    lo, hi = min(present), max(present)
+    missing = [episode for episode in range(lo, hi + 1) if (season, episode) not in known and (season, episode) in titles.by_season_episode]
+    if len(missing) != 1:
+        return result
+    episode = missing[0]
+    pair = (season, episode)
+    absolute = next((a for a, row in titles.by_absolute.items() if row[:2] == pair), None)
+    identity = RecoveryIdentity(season, episode, titles.by_season_episode.get(pair, ""), absolute)
+    result[candidates[0]].append(RecoveryEvidence(identity, 42, f"Exactly one episode slot is missing inside the surrounding S{season:02d} run: {identity.code}", "library-gap"))
+    return result
+
+
+def _recovery_report_path(profile: dict) -> Path:
+    stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    run_dir = series_reports_dir(profile) / "Recovery" / f"Recovery — {stamp}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    return run_dir / "Recovery Report.txt"
+
+
+def _write_recovery_report(
+    report: Path,
+    target: Path,
+    profile: dict,
+    manifest_files: List[Path],
+    decisions: List[RecoveryDecision],
+    ffmpeg_available: bool,
+) -> None:
+    lines = [
+        f"{APP_NAME} v{APP_VERSION} — ORPHAN / INCOMPLETE EPISODE RECOVERY",
+        "READ-ONLY IDENTIFICATION — no media file was renamed, moved, overwritten or deleted.",
+        f"Generated: {datetime.now().isoformat(timespec='seconds')}",
+        f"Series: {display_series_name(profile)}",
+        f"Target: {target}",
+        f"Historical manifests found: {len(manifest_files)}",
+        f"Video-content fingerprinting: {'available' if ffmpeg_available else 'not available (ffmpeg not found)'}",
+        "",
+    ]
+    for decision in decisions:
+        lines.append("=" * 74)
+        lines.append(f"FILE: {decision.path}")
+        for reason in decision.reasons:
+            lines.append(f"  Candidate reason: {reason}")
+        if decision.identity is None:
+            lines.append("  IDENTIFICATION: UNKNOWN")
+            if decision.competing:
+                lines.append("  Competing evidence: " + ", ".join(decision.competing))
+            for item in decision.evidence:
+                lines.append(f"  Evidence: {item}")
+        else:
+            identity = decision.identity
+            lines.append(f"  IDENTIFICATION: {identity.code} — {identity.title or '(title unavailable)'}")
+            if identity.absolute is not None:
+                lines.append(f"  Absolute episode: {identity.absolute}")
+            lines.append(f"  CONFIDENCE: {decision.confidence} ({decision.score}/100)")
+            lines.append(f"  PROPOSED FILENAME: {decision.proposed_filename or '(unavailable)'}")
+            for item in decision.evidence:
+                lines.append(f"  ✓ {item}")
+        lines.append("")
+    report.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def recover_incomplete_outputs(script_dir: Path, target: Optional[Path] = None) -> int:
+    """Identify orphan/incomplete episodic outputs without changing any media.
+
+    Evidence is layered: historical Kurina manifest provenance, exact Matroska
+    metadata/Track UID, optional video packet fingerprints against surviving
+    source/reference files, and finally conservative library-gap support.
+    """
+    mkvmerge = find_mkvmerge()
+    if not mkvmerge:
+        print("\nERROR: mkvmerge was not found. MKVToolNix must be installed in /Applications.")
+        return 0
+    target = target or choose_folder("Choose the folder containing the strange/incomplete episode files Kurina should identify.")
+    if target is None:
+        print("Cancelled. Nothing was changed.")
+        return 0
+    if not target.exists() or not target.is_dir():
+        print(f"\nERROR: Recovery target is not a folder: {target}")
+        return 0
+
+    print("\nKURINA — ORPHAN / INCOMPLETE EPISODE RECOVERY")
+    print("READ-ONLY: this workflow will not rename, move, overwrite or delete media.")
+
+    profile = resolve_remux_profile(script_dir, target)
+    if not profile:
+        return 0
+    profile = apply_media_policy(profile)
+    if media_kind(profile) != "series":
+        print("Recovery v0.6.2.2 is episodic-only. No media was changed.")
+        return 0
+    try:
+        titles = load_titles(script_dir, profile)
+    except Exception as exc:
+        print(f"\nERROR loading title database/cache: {exc}")
+        return 0
+
+    files, ignored_extras, _ignored_dirs = _assessment_scan_paths(target, profile)
+    files = [path for path in files if path.suffix.lower() == ".mkv" and VERSIONS_DIRNAME not in path.parts]
+    if not files:
+        print("\nNo MKV episode candidates were found beneath the selected folder.")
+        return 0
+
+    manifest_files = recovery_manifest_paths(target, profile)
+    records = recovery_manifest_records(manifest_files)
+    known: Dict[Tuple[int, int], Path] = {}
+    candidate_rows: List[Tuple[Path, bool, List[str], dict]] = []
+
+    print(f"\nSeries: {display_series_name(profile)}")
+    print(f"Target: {target}")
+    print(f"MKVs inspected: {len(files)}" + (f" · ignored recognised extras: {len(ignored_extras)}" if ignored_extras else ""))
+    print(f"Historical Kurina manifests found: {len(manifest_files)}")
+
+    for idx, path in enumerate(files, 1):
+        tagged = has_incomplete_finder_tag(path)
+        identity = _recovery_identity_from_filename(path, profile, titles)
+        reasons = _recovery_candidate_reason(path, profile, titles, tagged)
+        if identity is not None and not reasons:
+            known[identity.key] = path
+            continue
+        # A canonical-looking file carrying only Kurina's quality tag is not an
+        # orphan: INCOMPLETE means preferred content was missing, not that the
+        # filename/operation failed. It is included only when another recovery
+        # reason exists (opaque/non-identifiable/.PARTIAL).
+        non_tag_reasons = [reason for reason in reasons if "Finder tag" not in reason]
+        if identity is not None and not non_tag_reasons:
+            known[identity.key] = path
+            continue
+        try:
+            data = _recovery_probe(mkvmerge, path)
+        except Exception as exc:
+            data = {}
+            reasons.append(f"Could not inspect Matroska metadata: {exc}")
+        candidate_rows.append((path, tagged, reasons, data))
+
+    if not candidate_rows:
+        print(green("\n✓ No orphan/non-identifiable MKV files were found. Kurina changed nothing."))
+        return 0
+
+    print(orange(f"\n◐ Recovery candidates: {len(candidate_rows)}"))
+    for path, _tagged, reasons, _data in candidate_rows:
+        try:
+            rel = path.relative_to(target)
+        except ValueError:
+            rel = path
+        print(f"  • {rel} — {'; '.join(reasons)}")
+
+    gap = _recovery_gap_evidence([row[0] for row in candidate_rows], known, titles)
+    decisions: List[RecoveryDecision] = []
+    evidence_by_path: Dict[Path, List[RecoveryEvidence]] = {}
+    for path, tagged, reasons, data in candidate_rows:
+        evidence: List[RecoveryEvidence] = []
+        try:
+            size = int(path.stat().st_size)
+        except OSError:
+            size = -1
+        evidence.extend(manifest_size_evidence(
+            path=path,
+            file_size=size,
+            records=records,
+            tagged_incomplete=tagged,
+            title_lookup=titles.by_season_episode,
+        ))
+        identity = _recovery_identity_from_filename(path, profile, titles)
+        if identity is not None:
+            evidence.append(RecoveryEvidence(identity, 96, f"The filename/folder itself maps directly to {identity.code}", "filename"))
+        evidence.extend(_recovery_embedded_title_evidence(data, titles))
+        evidence.extend(gap.get(path, []))
+        evidence_by_path[path] = evidence
+        decisions.append(resolve_recovery_evidence(path, evidence, reasons))
+
+    ffmpeg = find_ffmpeg()
+    references = _recovery_reference_rows(target, profile, titles, records)
+    unresolved = [decision for decision in decisions if decision.identity is None or decision.confidence in {"UNKNOWN", "POSSIBLE"}]
+
+    if unresolved and references:
+        print(f"\nContent identity pass: {len(references)} known episode reference(s) available" + ("; ffmpeg packet fingerprinting enabled." if ffmpeg else "."))
+        for index, decision in enumerate(decisions):
+            if decision not in unresolved:
+                continue
+            row = next(row for row in candidate_rows if row[0] == decision.path)
+            content = _recovery_content_evidence(mkvmerge, ffmpeg, decision.path, row[3], references)
+            if content:
+                evidence_by_path[decision.path].extend(content)
+                decisions[index] = resolve_recovery_evidence(decision.path, evidence_by_path[decision.path], decision.reasons)
+
+    unresolved = [decision for decision in decisions if decision.identity is None or decision.confidence in {"UNKNOWN", "POSSIBLE"}]
+    if unresolved and ffmpeg:
+        print(f"\n{len(unresolved)} file(s) still lack strong identity evidence.")
+        answer = input("Choose an original/source/reference folder for a deeper read-only video match? [Y/n]: ").strip().lower()
+        if answer in {"", "y", "yes"}:
+            extra = choose_folder("Choose a folder containing known/named episodes or the original source release. Kurina will only read it.")
+            if extra is not None:
+                references = _recovery_reference_rows(target, profile, titles, records, extra_root=extra)
+                for index, decision in enumerate(decisions):
+                    if decision.identity is not None and decision.confidence in {"CERTAIN", "HIGH"}:
+                        continue
+                    row = next(row for row in candidate_rows if row[0] == decision.path)
+                    content = _recovery_content_evidence(mkvmerge, ffmpeg, decision.path, row[3], references)
+                    if content:
+                        evidence_by_path[decision.path].extend(content)
+                        decisions[index] = resolve_recovery_evidence(decision.path, evidence_by_path[decision.path], decision.reasons)
+
+    for decision in decisions:
+        if decision.identity is not None:
+            identity = decision.identity
+            ep = EpisodeIdentity(absolute=identity.absolute, season=identity.season, episode=identity.episode, title=identity.title)
+            decision.proposed_filename = canonical_episode_filename(profile, ep) or ""
+
+    report = _recovery_report_path(profile)
+    _write_recovery_report(report, target, profile, manifest_files, decisions, bool(ffmpeg))
+
+    certain = [d for d in decisions if d.identity is not None and d.confidence == "CERTAIN"]
+    high = [d for d in decisions if d.identity is not None and d.confidence == "HIGH"]
+    possible = [d for d in decisions if d.identity is not None and d.confidence == "POSSIBLE"]
+    unknown = [d for d in decisions if d.identity is None or d.confidence == "UNKNOWN"]
+
+    print("\n" + "=" * 74)
+    print("RECOVERY RESULTS — READ-ONLY")
+    print(f"CERTAIN {len(certain)} · HIGH {len(high)} · POSSIBLE {len(possible)} · UNKNOWN {len(unknown)}")
+    print("=" * 74)
+    for decision in decisions:
+        print(f"\n{decision.path.name}")
+        if decision.identity is None:
+            print(red("  UNKNOWN — Kurina will not guess."))
+            if decision.competing:
+                print("  Competing: " + ", ".join(decision.competing))
+            for item in decision.evidence[:4]:
+                print(f"  ⓘ {item}")
+            continue
+        identity = decision.identity
+        status = green(decision.confidence) if decision.confidence == "CERTAIN" else orange(decision.confidence)
+        print(f"  {identity.code} — {identity.title or '(title unavailable)'}")
+        print(f"  Confidence: {status} ({decision.score}/100)")
+        if decision.proposed_filename:
+            print(f"  Proposed:   {decision.proposed_filename}")
+        for item in decision.evidence[:5]:
+            print(f"  ✓ {item}")
+
+    print(f"\nRecovery report: {report}")
+    print("No media file was renamed, moved, overwritten or deleted.")
+    try:
+        from kurina.storage.database import default_database
+        default_database().record_action(
+            os.environ.get("KURINA_SESSION_ID"),
+            "recover",
+            f"Read-only recovery identified {len(certain) + len(high)}/{len(decisions)} orphan candidate(s) with high confidence",
+            "complete",
+            {"target": str(target), "report": str(report)},
+        )
+    except Exception:
+        pass
     return 0
 
 

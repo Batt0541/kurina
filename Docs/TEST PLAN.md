@@ -1,4 +1,26 @@
-# Kurina v0.6.2.1 Test Plan
+# Kurina v0.6.2.2 Test Plan
+
+
+## v0.6.2.2 recovery gates
+
+1. DOS/8.3-style opaque names such as `NWLMD~X.MKV` are recognised as recovery candidates.
+2. A unique exact historical output-size match can propose one manifest episode; equal-size collisions across different episodes never guess.
+3. Exact video-content / Track UID identity can reach CERTAIN confidence.
+4. Near-tied conflicting evidence stays UNKNOWN.
+5. Historical manifests are discovered above a selected season folder as well as in the current central workspace.
+6. Recovery contains no rename/copy/remux/Finder-tag mutation calls.
+7. The top-level CLI exposes Recover explicitly as read-only.
+8. v0.6.2.1 yearless episodic library naming remains active in recovery proposals.
+9. All previous v0.5/v0.6 protected-core and behavioural regressions remain green.
+
+### Naruto real-media acceptance
+
+- Select the old Naruto folder containing the opaque MKVs.
+- Kurina should identify candidates without modifying them.
+- If the old manifest still exists, unique output-size/provenance evidence should recover identities immediately where possible.
+- If stronger evidence is required and surviving source media exists, allow the optional reference-folder comparison.
+- Confirm every CERTAIN/HIGH proposal by playing the episode before any manual rename.
+- UNKNOWN/POSSIBLE items remain untouched and reviewable.
 
 ## v0.6 automated gates
 

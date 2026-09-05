@@ -69,7 +69,8 @@ def run() -> int:
         print("  2 — Assess             Check a file, batch, season or library")
         print("  3 — Reports            Assessments and processing history")
         print("  4 — Settings           Metadata, episode order, output and naming")
-        print("  5 — Exit")
+        print("  5 — Recover            Identify orphan/incomplete episodes (read-only)")
+        print("  6 — Exit")
         choice = input("\nChoose: ").strip()
         try:
             if choice == "1":
@@ -89,7 +90,11 @@ def run() -> int:
                 _reports(engine)
             elif choice == "4":
                 engine.settings()
-            elif choice == "5" or not choice:
+            elif choice == "5":
+                target = engine.choose_folder("Choose the folder containing the strange/incomplete episode files Kurina should identify.")
+                if target is not None:
+                    lifecycle.recover(target)
+            elif choice == "6" or not choice:
                 return 0
             else:
                 print("Invalid selection.")

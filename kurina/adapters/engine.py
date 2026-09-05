@@ -32,6 +32,9 @@ class EngineAdapter:
     def assess(self, target: Path, scope_choice: Optional[str] = None) -> int:
         return runtime.assess_existing_library(APP_ROOT, library_root=target, scope_choice=scope_choice)
 
+    def recover(self, target: Path) -> int:
+        return runtime.recover_incomplete_outputs(APP_ROOT, target=target)
+
     def choose_scope(self, target: Path):
         return runtime.choose_assessment_scope(target)
 

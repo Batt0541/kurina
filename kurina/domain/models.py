@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 class Intent(str, Enum):
     REMUX = "remux"
     ASSESS = "assess"
+    RECOVER = "recover"
 
 
 class ScopeType(str, Enum):

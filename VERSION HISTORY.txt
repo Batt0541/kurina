@@ -1,3 +1,14 @@
+KURINA — VERSION HISTORY (formerly Media Automator)
+=================================
+
+v0.6.2.2
+- Read-only orphan/incomplete episode recovery for playable MKVs whose filenames have lost identity.
+- Historical Kurina manifest provenance, unique output-size matching, embedded Matroska evidence, video Track UID matching, and optional ffmpeg packet fingerprints.
+- Optional source/reference-folder comparison when stronger identity evidence is needed.
+- CERTAIN / HIGH / POSSIBLE / UNKNOWN confidence with conflict refusal; canonical filename is proposed but never applied.
+- Finder Incomplete tag remains a quality/provenance signal, not episode identity and not proof of a failed remux.
+- 71 automated tests passing; protected remux/validation/atomic-processing hashes unchanged.
+
 v0.6.2.1 — Episodic Library Naming Boundary
 - Provider disambiguation year remains identity evidence but is removed from series library/output names.
 - Existing generated series profiles are compatible without recreation.
@@ -70,9 +81,6 @@ v0.5.2
 
 v0.5.1
   Stabilisation: episode-order Auto fallback, optional alternate-order overrides, One Piece v0.5 default migration, assessment fallback safety, Metadata Library Back fix.
-
-KURINA — VERSION HISTORY (formerly Media Automator)
-=================================
 
 v0.5
   Architecture Foundation: modular kurina/ package; SQLite-backed persistent series/session/state;

@@ -1,0 +1,33 @@
+KURINA v0.6.2.2 — READ-ONLY ORPHAN / INCOMPLETE EPISODE RECOVERY
+
+WHY
+Older Kurina outputs can survive with damaged/opaque filenames (for example DOS/8.3-style names such as NWLMD~X.MKV). The media may still be a valid playable episode, but filename identity alone is lost. A Kurina — Incomplete Finder tag is useful provenance/quality evidence, but it does not by itself identify the episode.
+
+NEW
+- Added a top-level Recover workflow: Identify orphan/incomplete episodes (read-only).
+- Detects opaque/generated names, .PARTIAL outputs and files whose episode identity cannot be parsed.
+- A normal canonical episode carrying only the Kurina — Incomplete Finder tag is NOT treated as an orphan; that tag continues to mean preferred content was missing from an otherwise valid output.
+- Searches historical .media_automator_manifest.json files in/above the selected old output and in the current central workspace.
+- Uses exact historical output byte-size matches only when they map to one unique episode identity.
+- Reads embedded Matroska metadata and video Track UID as additional identity evidence.
+- When ffmpeg is available, compares two independent read-only video packet fingerprints against surviving recorded source/reference episodes; exact two-window matches are CERTAIN.
+- Can optionally ask for an original/source/reference folder when stronger identity evidence is still needed.
+- Uses a one-file/one-gap library case only as supporting evidence; gap reasoning can never establish certainty on its own.
+- Conflicting/near-tied evidence remains UNKNOWN instead of guessing.
+- Resolves the canonical episode title through the active TVDB/order cache and proposes the normal Kurina filename.
+- Writes a persistent Recovery Report under ~/Library/Application Support/Kurina/Reports/<Series>/Recovery/.
+
+CONFIDENCE
+- CERTAIN: exact path provenance, exact video Track UID, or independently confirmed video-content fingerprint identity.
+- HIGH: strong unique historical manifest/metadata evidence.
+- POSSIBLE: suggestive but insufficient evidence; manual review required.
+- UNKNOWN: no safe identity proposal.
+
+SAFETY
+- Recovery v0.6.2.2 never renames, moves, copies, overwrites, deletes, remuxes or Finder-tags media.
+- Source/reference folders are read only.
+- Protected build_mkvmerge_command(), validate_output() and process_plan() remain hash-identical to the validated v0.4.4.1 core.
+- v0.6.2.1 episodic naming boundary remains active: provider identity may retain Sugar (2024), while proposed library filename uses Sugar.
+
+AUTOMATED REGRESSION STATUS
+71 tests passing, including all previous v0.5/v0.6 gates plus 9 recovery-specific gates.

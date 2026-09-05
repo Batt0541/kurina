@@ -1,3 +1,3 @@
-"""Kurina v0.6.2.1 — episodic library naming boundary hotfix."""
+"""Kurina v0.6.2.2 — read-only orphan/incomplete episode recovery."""
 
-__version__ = "0.6.2.1"
+__version__ = "0.6.2.2"
