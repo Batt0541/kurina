@@ -1,0 +1,27 @@
+KURINA v0.6.2.4 — AMBIGUITY INSPECTOR
+=====================================
+
+WHY
+---
+Real Dragon Ball Z assessment exposed candidate tracks whose TrackName metadata was identical even though the release exposed different source/edition information elsewhere. A safe selection UI cannot ask the user to choose confidently from two indistinguishable labels.
+
+WHAT CHANGED
+------------
+- Interactive ambiguity candidates now show:
+  • source track ID and exact TrackName
+  • language
+  • codec
+  • channel count and layout when available
+  • sample rate (kHz)
+  • bit depth
+  • bitrate when ffprobe or Matroska statistics expose it
+  • Matroska Track UID
+  • default/forced/commentary/audio-description flags
+  • useful alternate title/source/comment/handler metadata when present
+- ffprobe is optional enrichment only. If unavailable, mkvmerge metadata still provides codec/channels/sample-rate/bit-depth/UID where present.
+- Identical visible names are called out explicitly before the choice.
+- Assessment ambiguity messages include a compact technical fingerprint.
+
+SAFETY
+------
+No scoring, remux, validation, atomic output, source immutability, NAS safety or closed-loop verification logic was weakened. The change is evidence/presentation focused.

@@ -8,10 +8,17 @@ SERIES IDENTITY EVIDENCE (v0.6.2.1)
 - Unique exact TheTVDB title + year matches can resolve automatically.
 - If still unresolved, Kurina prompts for the series name rather than guessing from unrelated profiles.
 
-KURINA v0.6.2.3 — SMB-SAFE NAMING + CLOSED-LOOP REMUX VERIFICATION TEST BUILD
-=========================================================================
+KURINA v0.6.2.4 — AMBIGUITY INSPECTOR TEST BUILD
+==================================================
 
 Kurina is a macOS-first local media-library intelligence, quality and normalisation system.
+
+WHAT CHANGED IN v0.6.2.4
+------------------------
+• Track ambiguity choices now show much richer evidence: exact name, language, codec, channels/layout, sample rate, bit depth, bitrate when available, Track UID and relevant stream metadata.
+• When two candidates have the same TrackName, Kurina warns explicitly and shows deeper evidence rather than asking you to choose by track number.
+• ffprobe is used opportunistically (when installed) to surface bitrate, channel layout and alternate/source/comment metadata that MKVToolNix TrackName alone may not expose.
+• Assessment reports now include compact technical fingerprints for ambiguous tracks.
 
 WHAT CHANGED IN v0.6.2.3
 ------------------------

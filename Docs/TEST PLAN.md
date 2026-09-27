@@ -1,5 +1,15 @@
-# Kurina v0.6.2.3 Test Plan
+# Kurina v0.6.2.4 Test Plan
 
+## v0.6.2.4 ambiguity-inspection gates
+
+1. Assessment ambiguity text includes codec, channels, sample rate, bit depth and Track UID when MKVToolNix exposes them.
+2. Interactive candidate cards show language + technical quality rather than track name alone.
+3. Optional ffprobe evidence can surface a distinct alternate title/source label such as Selecta Vision even when the MKV TrackName presented to Kurina is duplicated.
+4. Direct ffprobe bitrate and Matroska BPS tags are both accepted; absence of bitrate never blocks selection.
+5. Candidate inspection falls back cleanly to mkvmerge-only metadata when ffprobe is unavailable.
+6. Identical candidate names trigger a warning; source example is displayed.
+7. All v0.6.2.3 naming/recovery/closed-loop gates remain green.
+8. Protected processing-core hashes remain unchanged.
 
 ## v0.6.2.3 naming / recovery / closed-loop gates
 

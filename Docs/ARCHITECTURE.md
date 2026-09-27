@@ -1,6 +1,13 @@
-# Kurina v0.6.2.3 — General Media Intelligence Architecture
+# Kurina v0.6.2.4 — General Media Intelligence Architecture
 
 v0.6 extends the v0.5 lifecycle without creating a second media engine.
+
+## Evidence-rich ambiguity boundary (v0.6.2.4)
+
+A track-selection ambiguity is a user decision only after Kurina has exhausted deterministic scoring. The resolver must therefore expose enough evidence for a confident human decision rather than presenting track IDs or TrackName alone. Candidate presentation fuses cheap MKVToolNix evidence (exact TrackName, language, codec, channels, sample rate, bit depth, Track UID and flags) with optional ffprobe evidence (channel layout, bitrate and useful alternate/source/comment stream tags). ffprobe is enrichment, never a hard dependency.
+
+The scoring and protected remux core are unchanged: richer evidence affects what the user can see, not which track Kurina silently prefers. If two candidates remain indistinguishable after deeper inspection, the ambiguity remains explicit and may be left unresolved.
+
 
 
 ## Portable naming + closed-loop success boundary (v0.6.2.3)

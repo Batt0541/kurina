@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kurina v0.6.2.3
+"""Kurina v0.6.2.4
 
 Conservative MKV normaliser for macOS + MKVToolNix.
 
@@ -54,7 +54,7 @@ from kurina.domain.recovery import (
 )
 
 APP_NAME = "Kurina"
-APP_VERSION = "0.6.2.3"
+APP_VERSION = "0.6.2.4"
 LEGACY_APP_NAME = "Media Automator"
 
 MKVMERGE_CANDIDATES = [
@@ -1749,8 +1749,12 @@ def choose_unique_best(candidates: List[Track], score_func, label: str, plan: Ep
     top_score = scored[0][0]
     winners = [t for score, t in scored if score == top_score]
     if len(winners) != 1:
+        # Track names are often duplicated in enthusiast releases. Include the
+        # technical identity already exposed by MKVToolNix so assessment reports
+        # do not present two visually identical choices.
         details = ", ".join(
-            f"track {t.id} {t.name!r} [{t.language_ietf or t.language or 'und'}]" for t in winners
+            f"track {t.id} {t.name!r} [{t.language_ietf or t.language or 'und'}; {_track_static_summary(t)}]"
+            for t in winners
         )
         message = f"Ambiguous {label}: {details}"
         plan.reviews.append(message)
@@ -5882,17 +5886,267 @@ def apply_ambiguity_choice(plan: EpisodePlan, ambiguity: dict, choice_index: Opt
     return True
 
 
-def _print_candidate(track: Track, idx: int) -> None:
-    parts = [f"{idx} — {track.name or '(unnamed)'}", f"{LANG_DISPLAY.get(track_language(track), track_language(track) or 'Unknown language')}"]
-    if track.codec:
-        parts.append(track.codec)
+def _track_properties(track: Track) -> dict:
+    raw = track.raw if isinstance(track.raw, dict) else {}
+    props = raw.get("properties", {})
+    return props if isinstance(props, dict) else {}
+
+
+def _positive_int(value: Any) -> Optional[int]:
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def _format_sample_rate(value: Any) -> Optional[str]:
+    try:
+        hz = float(value)
+    except (TypeError, ValueError):
+        return None
+    if hz <= 0:
+        return None
+    khz = hz / 1000.0
+    if abs(khz - round(khz)) < 0.001:
+        return f"{int(round(khz))} kHz"
+    return f"{khz:.1f} kHz"
+
+
+def _format_bitrate(value: Any) -> Optional[str]:
+    try:
+        bps = float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    if bps <= 0:
+        return None
+    kbps = bps / 1000.0
+    if kbps >= 1000:
+        return f"{kbps / 1000.0:.2f} Mb/s"
+    return f"{int(round(kbps))} kb/s"
+
+
+def _track_uid(track: Track) -> Optional[str]:
+    props = _track_properties(track)
+    value = props.get("uid") or props.get("track_uid")
+    if value in (None, ""):
+        return None
+    return str(value)
+
+
+def _track_static_summary(track: Track) -> str:
+    """Compact technical identity available directly from mkvmerge -J."""
+    props = _track_properties(track)
+    parts: List[str] = []
+    codec = str(track.codec or props.get("codec_id") or props.get("codec_name") or "").strip()
+    if codec:
+        parts.append(codec)
     if track.channels:
         parts.append(f"{track.channels}ch")
+    sample_rate = _format_sample_rate(props.get("audio_sampling_frequency"))
+    if sample_rate:
+        parts.append(sample_rate)
+    bit_depth = _positive_int(props.get("audio_bits_per_sample"))
+    if bit_depth:
+        parts.append(f"{bit_depth}-bit")
+    uid = _track_uid(track)
+    if uid:
+        parts.append(f"UID {uid}")
     if track.default:
         parts.append("default")
     if track.forced:
         parts.append("forced")
-    print("      " + " · ".join(parts))
+    return " · ".join(parts) or "technical metadata unavailable"
+
+
+_FFPROBE_STREAM_CACHE: Dict[Tuple[str, int, int], Optional[List[dict]]] = {}
+
+
+def find_ffprobe() -> Optional[str]:
+    """Return ffprobe when available without making it a hard dependency."""
+    from_path = shutil.which("ffprobe")
+    if from_path:
+        return from_path
+    for candidate in [
+        "/opt/homebrew/bin/ffprobe",
+        "/usr/local/bin/ffprobe",
+        "/usr/bin/ffprobe",
+    ]:
+        if Path(candidate).exists():
+            return candidate
+    return None
+
+
+def _ffprobe_streams(path: Path) -> Optional[List[dict]]:
+    ffprobe = find_ffprobe()
+    if not ffprobe:
+        return None
+    try:
+        st = path.stat()
+        key = (str(path.resolve()), int(st.st_size), int(st.st_mtime_ns))
+    except OSError:
+        key = (str(path), 0, 0)
+    if key in _FFPROBE_STREAM_CACHE:
+        return _FFPROBE_STREAM_CACHE[key]
+    try:
+        proc = subprocess.run(
+            [ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=20, check=False,
+        )
+        if proc.returncode != 0:
+            _FFPROBE_STREAM_CACHE[key] = None
+            return None
+        data = json.loads(proc.stdout or "{}")
+        streams = data.get("streams", [])
+        result = [row for row in streams if isinstance(row, dict)] if isinstance(streams, list) else []
+        _FFPROBE_STREAM_CACHE[key] = result
+        return result
+    except Exception:
+        _FFPROBE_STREAM_CACHE[key] = None
+        return None
+
+
+def _normalised_stream_type(value: str) -> str:
+    value = str(value or "").lower()
+    return "subtitles" if value == "subtitle" else value
+
+
+def _ffprobe_stream_for_track(plan: EpisodePlan, track: Track) -> Optional[dict]:
+    streams = _ffprobe_streams(plan.source)
+    if not streams:
+        return None
+    direct = next((row for row in streams if row.get("index") == track.id), None)
+    if direct and _normalised_stream_type(str(direct.get("codec_type") or "")) == track.type:
+        return direct
+    source_tracks = [t for t in tracks_from_json(plan.source_json or {}) if t.type == track.type]
+    try:
+        ordinal = next(i for i, t in enumerate(source_tracks) if t.id == track.id)
+    except StopIteration:
+        return None
+    same_type = [row for row in streams if _normalised_stream_type(str(row.get("codec_type") or "")) == track.type]
+    return same_type[ordinal] if ordinal < len(same_type) else None
+
+
+def _stream_tags(stream: Optional[dict]) -> dict:
+    if not isinstance(stream, dict):
+        return {}
+    tags = stream.get("tags", {})
+    return tags if isinstance(tags, dict) else {}
+
+
+def _casefold_tag(tags: dict, *names: str) -> Optional[str]:
+    wanted = {name.casefold() for name in names}
+    for key, value in tags.items():
+        if str(key).casefold() in wanted and value not in (None, ""):
+            return str(value)
+    return None
+
+
+def _ffprobe_bitrate(stream: Optional[dict]) -> Optional[str]:
+    if not isinstance(stream, dict):
+        return None
+    direct = _format_bitrate(stream.get("bit_rate"))
+    if direct:
+        return direct
+    tags = _stream_tags(stream)
+    return _format_bitrate(_casefold_tag(tags, "BPS", "BPS-eng", "BPS_ENG"))
+
+
+def _ffprobe_extra_metadata(stream: Optional[dict], track: Track) -> List[str]:
+    """Expose human-authored labels that can distinguish same-name tracks."""
+    tags = _stream_tags(stream)
+    if not tags:
+        return []
+    extras: List[str] = []
+    current_name = normalise_text(track.name)
+    title = _casefold_tag(tags, "title")
+    if title and normalise_text(title) != current_name:
+        extras.append(f"alternate title: {title}")
+    useful_keys = {
+        "handler_name": "handler",
+        "source": "source",
+        "original_source": "original source",
+        "original_source_medium": "original medium",
+        "comment": "comment",
+        "description": "description",
+        "service_name": "service",
+        "vendor_id": "vendor",
+    }
+    seen_values = {normalise_text(track.name), normalise_text(title or "")}
+    for key, label in useful_keys.items():
+        value = _casefold_tag(tags, key)
+        if not value:
+            continue
+        norm = normalise_text(value)
+        if not norm or norm in seen_values:
+            continue
+        seen_values.add(norm)
+        extras.append(f"{label}: {value}")
+    return extras[:4]
+
+
+def _candidate_technical_parts(plan: Optional[EpisodePlan], track: Track) -> Tuple[List[str], List[str]]:
+    props = _track_properties(track)
+    stream = _ffprobe_stream_for_track(plan, track) if plan is not None else None
+    parts: List[str] = []
+    codec = ""
+    if isinstance(stream, dict):
+        codec = str(stream.get("codec_name") or stream.get("codec_long_name") or "").strip()
+        profile = str(stream.get("profile") or "").strip()
+        if codec and profile and profile.casefold() not in codec.casefold():
+            codec = f"{codec} ({profile})"
+    if not codec:
+        codec = str(track.codec or props.get("codec_id") or props.get("codec_name") or "").strip()
+    if codec:
+        parts.append(codec)
+
+    channels = _positive_int(stream.get("channels")) if isinstance(stream, dict) else None
+    channels = channels or track.channels
+    layout = str(stream.get("channel_layout") or "").strip() if isinstance(stream, dict) else ""
+    if channels:
+        parts.append(f"{channels}ch" + (f" ({layout})" if layout else ""))
+
+    sample_rate = _format_sample_rate(stream.get("sample_rate")) if isinstance(stream, dict) else None
+    sample_rate = sample_rate or _format_sample_rate(props.get("audio_sampling_frequency"))
+    if sample_rate:
+        parts.append(sample_rate)
+
+    bit_depth = None
+    if isinstance(stream, dict):
+        bit_depth = _positive_int(stream.get("bits_per_raw_sample")) or _positive_int(stream.get("bits_per_sample"))
+    bit_depth = bit_depth or _positive_int(props.get("audio_bits_per_sample"))
+    if bit_depth:
+        parts.append(f"{bit_depth}-bit")
+
+    bitrate = _ffprobe_bitrate(stream)
+    if bitrate:
+        parts.append(bitrate)
+
+    flags: List[str] = []
+    if track.default:
+        flags.append("default")
+    if track.forced:
+        flags.append("forced")
+    if track.commentary:
+        flags.append("commentary")
+    if track.visual_impaired:
+        flags.append("audio description")
+    if flags:
+        parts.append("/".join(flags))
+    return parts, _ffprobe_extra_metadata(stream, track)
+
+
+def _print_candidate(track: Track, idx: int, plan: Optional[EpisodePlan] = None) -> None:
+    lang = LANG_DISPLAY.get(track_language(track), track_language(track) or "Unknown language")
+    print(f"      {idx} — Track {track.id}: {track.name or '(unnamed)'}")
+    print(f"          Language: {lang}")
+    technical, extras = _candidate_technical_parts(plan, track)
+    print("          Audio: " + (" · ".join(technical) if technical else "technical metadata unavailable"))
+    uid = _track_uid(track)
+    if uid:
+        print(f"          Track UID: {uid}")
+    for extra in extras:
+        print(f"          Metadata: {extra}")
 
 
 def audio_source_family_key(track: Track) -> Optional[str]:
@@ -6296,8 +6550,15 @@ def resolve_batch_ambiguities(plans: List[EpisodePlan], profile: dict) -> bool:
         candidates = _ambiguity_candidates(first_plan, first_amb)
         print(f"\nAmbiguity {group_no}/{len(groups)} — {first_amb['label']}")
         print(f"Found in {len(occurrences)} matching episode(s). Example: {episode_label(first_plan)}")
+        print(f"Example source: {first_plan.source.name}")
+        visible_names = [normalise_text(t.name) for t in candidates]
+        if len(visible_names) != len(set(visible_names)):
+            print(orange(
+                "◐ Some candidate track names are identical. Kurina is showing deeper technical/metadata evidence below; "
+                "do not choose by track number alone."
+            ))
         for idx, track in enumerate(candidates, start=1):
-            _print_candidate(track, idx)
+            _print_candidate(track, idx, first_plan)
         print(f"      {len(candidates)+1} — Keep all candidates")
         print("      0 — Leave unresolved / cancel batch")
         raw = input("\nWhich would you like Kurina to keep? ").strip()
@@ -7939,7 +8200,7 @@ def recover_incomplete_outputs(script_dir: Path, target: Optional[Path] = None) 
         return 0
     profile = apply_media_policy(profile)
     if media_kind(profile) != "series":
-        print("Recovery v0.6.2.3 is episodic-only. No media was changed.")
+        print("Recovery is episodic-only. No media was changed.")
         return 0
     try:
         titles = load_titles(script_dir, profile)

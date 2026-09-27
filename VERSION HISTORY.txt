@@ -1,6 +1,14 @@
 KURINA — VERSION HISTORY (formerly Media Automator)
 =================================
 
+v0.6.2.4 — Ambiguity Inspector
+- Track-selection prompts now show a MediaInfo-style candidate card instead of relying on track names alone.
+- Audio candidates expose language, codec, channels/layout, sample rate, bit depth, bitrate when available, Matroska Track UID, flags and useful extra stream metadata.
+- Optional ffprobe enrichment can surface alternate title/source/comment metadata (for example a Selecta Vision label hidden outside the TrackName field); Kurina remains fully functional when ffprobe is unavailable.
+- Assessment ambiguity text now includes a compact technical fingerprint so reports remain actionable before entering Remux.
+- Identical candidate names trigger an explicit warning and the source example is shown; track number alone is never presented as sufficient evidence.
+- 86 automated tests passing; protected remux/validation/atomic-processing hashes unchanged.
+
 v0.6.2.3 — SMB-safe naming + closed-loop remux verification
 - Root cause of opaque `XXXXXX~X.MKV` files identified as Samba/Synology hash2 name mangling triggered by Windows/SMB-reserved filename punctuation, especially `?`.
 - Canonical series/season/title/final filename components are now SMB/Windows portable before media is written.

@@ -1,3 +1,3 @@
-"""Kurina v0.6.2.3 — SMB-safe canonical naming and closed-loop remux verification."""
+"""Kurina v0.6.2.4 — richer ambiguity inspection for confident track selection."""
 
-__version__ = "0.6.2.3"
+__version__ = "0.6.2.4"
