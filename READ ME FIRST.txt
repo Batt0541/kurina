@@ -8,10 +8,19 @@ SERIES IDENTITY EVIDENCE (v0.6.2.1)
 - Unique exact TheTVDB title + year matches can resolve automatically.
 - If still unresolved, Kurina prompts for the series name rather than guessing from unrelated profiles.
 
-KURINA v0.6.2.4 — AMBIGUITY INSPECTOR TEST BUILD
+KURINA v0.6.2.5 — SERIES IDENTITY PATH BOUNDARY TEST BUILD
 ==================================================
 
 Kurina is a macOS-first local media-library intelligence, quality and normalisation system.
+
+WHAT CHANGED IN v0.6.2.5
+------------------------
+• Fixed a series-resolution scope bug that could let media in sibling folders contaminate identity when Assessment widened its search to a shared parent collection.
+• Generic episode names now follow the human path model: S01E01 → no series → Season/Saison folder → skip → parent show folder → resolve.
+• Parent folders contribute only their own label. Kurina never recursively scans sibling media while climbing for identity.
+• Season/Saison/Staffel/Temporada/Stagione/Seizoen-style folders are ignored as show names.
+• Manga, Anime, Library and Collection-style containers are hard identity boundaries.
+• Exact profile aliases and unique exact TheTVDB title/alias matches can resolve from the path; Attack on Titan / Shingeki no Kyojin is covered by regression tests.
 
 WHAT CHANGED IN v0.6.2.4
 ------------------------

@@ -1,6 +1,14 @@
 KURINA — VERSION HISTORY (formerly Media Automator)
 =================================
 
+v0.6.2.5 — Series Identity Path Boundary
+- Fixed sibling-series contamination during assessment: Kurina no longer recursively scans parent folders to infer a selected series.
+- Generic SxxExx filenames now resolve by walking folder labels upward, nearest first (episode → Season/Saison → series folder), skipping season labels and generic collection containers.
+- Added multilingual season-folder recognition (Season/Saison/Staffel/Temporada/Stagione/Seizoen/etc.) and Manga/Anime/Library/Collection identity boundaries.
+- Folder-path evidence can match an existing profile alias or a unique exact TheTVDB title/alias; provider canonical title is used for newly generated profiles.
+- Assessment and Remux now share the same path-bound identity logic; weak selected-subtree evidence is never strengthened by sibling media.
+- Added Attack on Titan / Shingeki no Kyojin regression coverage, including a Bleach sibling contamination test.
+
 v0.6.2.4 — Ambiguity Inspector
 - Track-selection prompts now show a MediaInfo-style candidate card instead of relying on track names alone.
 - Audio candidates expose language, codec, channels/layout, sample rate, bit depth, bitrate when available, Matroska Track UID, flags and useful extra stream metadata.

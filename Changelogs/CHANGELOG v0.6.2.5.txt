@@ -1,0 +1,28 @@
+KURINA v0.6.2.5 — SERIES IDENTITY PATH BOUNDARY
+=================================================
+
+ROOT CAUSE FIXED
+----------------
+When generic episode filenames such as S01E01.mkv carried no series name, Assessment previously tried progressively wider folders by recursively scanning their media. Selecting an Attack on Titan tree below a shared Manga collection could therefore discover Bleach files in a sibling branch and misidentify the selected series.
+
+NEW IDENTITY LOGIC
+------------------
+1. Explicit repeated series identity in episode filenames remains strongest.
+2. Configured aliases may be detected only inside the selected subtree.
+3. If filenames are generic, Kurina walks the directory path upward nearest-first.
+4. Season folders (Season/Saison/Staffel/Temporada/Stagione/Seizoen/etc.) are skipped.
+5. Each meaningful parent contributes only its own folder label; sibling media is never scanned.
+6. Exact existing-profile aliases are accepted. Otherwise Kurina tries unique exact TheTVDB title/alias matches.
+7. If no exact identity is found, Kurina falls back to the normal user-confirmed TheTVDB search.
+
+EXAMPLE
+-------
+S01E01.mkv → no series identity
+Saison 1   → season context, skip
+Attack on Titans → folder title candidate
+Shingeki no Kyojin → exact TVDB alias
+Attack on Titan → resolved
+
+SAFETY
+------
+Shared collection folders such as Manga, Anime, Library and Collection are hard identity boundaries. A sibling Bleach/Naruto/Dragon Ball tree can no longer become evidence for the selected series.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kurina v0.6.2.4
+"""Kurina v0.6.2.5
 
 Conservative MKV normaliser for macOS + MKVToolNix.
 
@@ -54,7 +54,7 @@ from kurina.domain.recovery import (
 )
 
 APP_NAME = "Kurina"
-APP_VERSION = "0.6.2.4"
+APP_VERSION = "0.6.2.5"
 LEGACY_APP_NAME = "Media Automator"
 
 MKVMERGE_CANDIDATES = [
@@ -723,7 +723,18 @@ _GENERIC_SERIES_CONTEXT = {
     "downloads", "download", "movies", "movie", "tv", "television", "shows",
     "series", "media", "video", "videos", "mega", "temp", "tmp", "complete",
     "completed", "incoming", "unsorted", "new",
+    # Collection/library containers are context boundaries, not show identities.
+    "manga", "anime", "animation", "library", "libraries", "collection", "collections",
 }
+
+# Season-directory labels are episode-order context, never series identity.
+# Keep this intentionally language-aware because source libraries often mix
+# English/French/German/Spanish/Italian/Dutch naming even when the show itself
+# has another title.
+_SEASON_FOLDER_RE = re.compile(
+    r"(?i)^(?:season|saison|staffel|temporada|stagione|seizoen|sezon|säsong|sesong|сезон|シーズン|s)\s*0*\d+"
+    r"(?:\s*[-–—._:]\s*.*)?$"
+)
 
 
 def _series_identity_key(value: str) -> str:
@@ -807,7 +818,7 @@ def _folder_identity_hint(folder: Path) -> Optional[SeriesIdentityHint]:
     norm = normalise_text(name)
     if not name or norm in _GENERIC_SERIES_CONTEXT:
         return None
-    if re.fullmatch(r"(?i)(?:season|series|s)\s*0*\d+(?:\s*[-–—].*)?", name):
+    if _SEASON_FOLDER_RE.fullmatch(name):
         return None
     title, year = _clean_series_identity_text(name)
     if not _series_identity_key(title):
@@ -815,8 +826,14 @@ def _folder_identity_hint(folder: Path) -> Optional[SeriesIdentityHint]:
     return SeriesIdentityHint(title, year, "folder", 1, 1, 0.70)
 
 
-def series_folder_identity_candidates(folder: Path, max_levels: int = 4) -> List[SeriesIdentityHint]:
-    """Walk from the selected folder upward, skipping generic containers."""
+def series_folder_identity_candidates(folder: Path, max_levels: int = 6) -> List[SeriesIdentityHint]:
+    """Walk the *path* upward, nearest first, without scanning sibling media.
+
+    This is deliberately different from recursively assessing parent folders. A
+    parent folder contributes only its own label (for example ``Attack on Titan``);
+    media in sibling branches such as ``Manga/Bleach`` can never become evidence
+    for the selected show.
+    """
     result: List[SeriesIdentityHint] = []
     current = folder
     for _ in range(max_levels):
@@ -824,9 +841,9 @@ def series_folder_identity_candidates(folder: Path, max_levels: int = 4) -> List
         hint = _folder_identity_hint(current)
         if hint:
             result.append(hint)
-        # A generic collection/container is the boundary of meaningful media
-        # identity context. Never continue into a username/home-directory name.
-        if norm in _GENERIC_SERIES_CONTEXT and norm in {"downloads", "download", "media", "video", "videos", "tv", "shows", "series", "mega", "temp", "tmp"}:
+        # Generic collection containers are hard identity boundaries. Their own
+        # label is not evidence and Kurina never searches their descendants.
+        if norm in _GENERIC_SERIES_CONTEXT:
             break
         if current.parent == current:
             break
@@ -874,6 +891,76 @@ def choose_tvdb_series_from_identity(results: List[dict], hint: SeriesIdentityHi
     if len(exact) == 1:
         return exact[0]
     return None
+
+
+def resolve_series_from_folder_path_context(
+    script_dir: Path,
+    folder: Path,
+    *,
+    require_selected_order: bool,
+) -> Tuple[Optional[dict], List[SeriesIdentityHint]]:
+    """Resolve series identity by walking folder labels upward, nearest first.
+
+    Example: ``S01E01.mkv`` -> ``Saison 1`` (not an identity) ->
+    ``Attack on Titan`` (identity). Parent folders are *never* recursively scanned
+    for media, so a sibling ``Bleach`` directory cannot contaminate this result.
+    """
+    hints = series_folder_identity_candidates(folder)
+    if not hints:
+        return None, []
+
+    print("\nFolder path identity evidence (nearest first): " + " → ".join(h.title for h in hints))
+
+    # First use exact aliases from already-known profiles. This is local, fast and
+    # deterministic. Importantly, only the folder labels are compared.
+    for hint in hints:
+        profile = profile_for_series_identity_hint(script_dir, hint)
+        if profile is None:
+            continue
+        print(f"Detected series: {display_series_name(profile)} (folder path: {hint.title})")
+        if not ensure_profile_cache(script_dir, profile, require_selected_order=require_selected_order):
+            return None, hints
+        return profile, hints
+
+    # No local profile matched. Try each meaningful folder name against TheTVDB
+    # in path order. Only a unique exact title/alias match is accepted silently.
+    # Fuzzy/provider-ranked results still require the normal interactive search.
+    try:
+        token = get_tvdb_token()
+    except Exception as exc:
+        print(f"ERROR signing in to TheTVDB: {exc}")
+        return None, hints
+
+    for hint in hints:
+        try:
+            results = tvdb_search_series(token, hint.title, limit=50)
+        except Exception:
+            continue
+        selected = choose_tvdb_series_from_identity(results, hint)
+        if selected is None:
+            continue
+        name = str(selected.get("name") or selected.get("title") or hint.title)
+        year = _tvdb_series_result_year(selected)
+        suffix = f" ({year})" if year and year not in name else ""
+        print(f"✓ TheTVDB identity: {name}{suffix} — matched folder alias {hint.title!r} — TVDB {selected['_series_id']}")
+        # Folder aliases are discovery evidence. Use the provider's canonical show
+        # name for a newly generated library profile rather than a season/release
+        # folder spelling or localised alias. All provider aliases are persisted.
+        profile = create_generated_profile(script_dir, selected)
+        if profile is None:
+            return None, hints
+        try:
+            update_profile_metadata(script_dir, profile, token)
+        except Exception as exc:
+            print(f"ERROR caching TheTVDB metadata: {exc}")
+            return None, hints
+        if not ensure_profile_cache(
+            script_dir, profile, token=token, require_selected_order=require_selected_order
+        ):
+            return None, hints
+        return profile, hints
+
+    return None, hints
 
 
 def detect_profile_for_folder(script_dir: Path, folder: Path) -> Tuple[Optional[dict], float, List[Tuple[str, float]]]:
@@ -3673,7 +3760,7 @@ def ensure_profile_cache(script_dir: Path, profile: dict, token: Optional[str] =
 
 
 def resolve_assessment_profile(script_dir: Path, folder: Path) -> Optional[dict]:
-    # Highest-priority evidence: explicit, repeated series identity in filenames.
+    # 1) Strongest evidence: explicit repeated series identity in filenames.
     profile, filename_hint = resolve_series_from_filename_evidence(
         script_dir, folder, require_selected_order=False
     )
@@ -3681,7 +3768,7 @@ def resolve_assessment_profile(script_dir: Path, folder: Path) -> Optional[dict]
         return profile
     if filename_hint is not None:
         # Strong filename evidence exists but TheTVDB did not produce a unique
-        # exact match. Never fall through to an unrelated configured profile.
+        # exact match. Never fall through to unrelated profile/folder evidence.
         default = filename_hint.title + (f" {filename_hint.year}" if filename_hint.year else "")
         print(f"\nKurina could not confirm {default!r} automatically.")
         print("Search TheTVDB using the filename identity, or enter another series name.")
@@ -3700,64 +3787,64 @@ def resolve_assessment_profile(script_dir: Path, folder: Path) -> Optional[dict]
             return None
         return profile
 
-    # No useful filename identity. Try configured profiles using genuine show
-    # aliases only, then progressively weaker folder context.
-    candidates = [folder]
-    candidates.extend(h for h in [folder.parent, folder.parent.parent] if h not in candidates)
-    detected = None
-    confidence = 0.0
-    ranking: List[Tuple[str, float]] = []
-    for candidate in candidates:
-        d, c, r = detect_profile_for_folder(script_dir, candidate)
-        if d is not None and c > confidence:
-            detected, confidence, ranking = d, c, r
-        if d is not None and c >= 0.90:
-            break
-
-    profile = None
+    # 2) Configured-profile aliases may be read from the selected subtree only.
+    # Never recursively scan parent folders: that was the v0.6.2.4 sibling-
+    # contamination bug (e.g. Attack on Titan incorrectly becoming Bleach).
+    if normalise_text(folder.name.strip()) in _GENERIC_SERIES_CONTEXT:
+        detected, confidence, ranking = None, 0.0, []
+    else:
+        detected, confidence, ranking = detect_profile_for_folder(script_dir, folder)
     if detected is not None and confidence >= 0.90:
-        print(f"\nDetected series: {detected['profile_name']} (high confidence)")
-        profile = detected
-    elif detected is not None:
+        print(f"\nDetected series: {detected['profile_name']} (high confidence in selected folder)")
+        if ensure_profile_cache(script_dir, detected, require_selected_order=False):
+            return detected
+        return None
+
+    # 3) Generic filenames such as S01E01.mkv: walk the directory *path* upward.
+    # Season folders are skipped; each parent contributes only its label.
+    path_profile, folder_hints = resolve_series_from_folder_path_context(
+        script_dir, folder, require_selected_order=False
+    )
+    if path_profile is not None:
+        return path_profile
+
+    # 4) No exact path identity. A weak selected-subtree profile can be offered,
+    # but it is never chosen silently and never sourced from a parent/sibling.
+    if detected is not None:
         print(f"\nPossible series: {detected['profile_name']} (confidence too low to choose silently)")
         if ranking:
             print("Top profile matches: " + ", ".join(name for name, _ in ranking[:3]))
         if input(f"Use {detected['profile_name']}? [Y/n]: ").strip().lower() in {"", "y", "yes"}:
-            profile = detected
+            if ensure_profile_cache(script_dir, detected, require_selected_order=False):
+                return detected
+            return None
 
+    guess = ""
+    if folder_hints:
+        hint = folder_hints[0]
+        guess = hint.title + (f" {hint.year}" if hint.year else "")
+        print(f"\nNearest unresolved folder identity: {guess}")
+    else:
+        print("\nKurina could not identify the series from filenames or meaningful folder names.")
+    try:
+        token = get_tvdb_token()
+    except Exception as exc:
+        print(f"ERROR signing in to TheTVDB: {exc}")
+        return None
+    profile = search_add_series(script_dir, token, initial_query=guess)
     if profile is None:
-        folder_hints = series_folder_identity_candidates(folder)
-        guess = ""
-        if folder_hints:
-            hint = folder_hints[0]
-            guess = hint.title + (f" {hint.year}" if hint.year else "")
-            print(f"\nFolder identity evidence: {guess}")
-        else:
-            print("\nKurina could not identify the series from filenames or meaningful folder names.")
-        try:
-            token = get_tvdb_token()
-        except Exception as exc:
-            print(f"ERROR signing in to TheTVDB: {exc}")
-            return None
-        profile = search_add_series(script_dir, token, initial_query=guess)
-        if profile is None:
-            return None
-        try:
-            update_profile_metadata(script_dir, profile, token)
-        except Exception as exc:
-            print(f"ERROR caching TheTVDB metadata: {exc}")
-            return None
-        return profile
-
-    if not ensure_profile_cache(script_dir, profile, require_selected_order=False):
+        return None
+    try:
+        update_profile_metadata(script_dir, profile, token)
+    except Exception as exc:
+        print(f"ERROR caching TheTVDB metadata: {exc}")
         return None
     return profile
 
 
-
-
 def resolve_remux_profile(script_dir: Path, folder: Path) -> Optional[dict]:
     """Resolve a source/release folder from strongest identity evidence first."""
+    # 1) Explicit filename identity.
     profile, filename_hint = resolve_series_from_filename_evidence(
         script_dir, folder, require_selected_order=True
     )
@@ -3781,40 +3868,55 @@ def resolve_remux_profile(script_dir: Path, folder: Path) -> Optional[dict]:
             return None
         return profile
 
-    detected, confidence, ranking = detect_profile_for_folder(script_dir, folder)
-    profile = None
+    # 2) Search configured aliases inside the selected subtree only. Generic
+    # collection roots are never treated as a single series.
+    if normalise_text(folder.name.strip()) in _GENERIC_SERIES_CONTEXT:
+        detected, confidence, ranking = None, 0.0, []
+    else:
+        detected, confidence, ranking = detect_profile_for_folder(script_dir, folder)
     if detected is not None and confidence >= 0.90:
-        print(f"\nDetected series: {detected['profile_name']} (high confidence)")
-        profile = detected
-    elif detected is not None:
+        print(f"\nDetected series: {detected['profile_name']} (high confidence in selected folder)")
+        if ensure_profile_cache(script_dir, detected):
+            return detected
+        return None
+
+    # 3) No series in S01E01-style filenames: climb parent labels exactly as a
+    # person would — Season 1 -> (skip) -> Attack on Titan -> found.
+    path_profile, folder_hints = resolve_series_from_folder_path_context(
+        script_dir, folder, require_selected_order=True
+    )
+    if path_profile is not None:
+        return path_profile
+
+    # 4) Weak selected-subtree evidence may be confirmed manually; unrelated
+    # parent/sibling media never enters this decision.
+    if detected is not None:
         print(f"\nPossible series: {detected['profile_name']} (confidence too low to choose silently)")
         if ranking:
             print("Top profile matches: " + ", ".join(name for name, _ in ranking[:3]))
         if input(f"Use {detected['profile_name']}? [Y/n]: ").strip().lower() in {"", "y", "yes"}:
-            profile = detected
+            if ensure_profile_cache(script_dir, detected):
+                return detected
+            return None
+
+    guess = ""
+    if folder_hints:
+        hint = folder_hints[0]
+        guess = hint.title + (f" {hint.year}" if hint.year else "")
+    print("\nNo configured/cached Kurina profile confidently matches the selected media.")
+    print("Kurina can search TheTVDB and add this series persistently.")
+    try:
+        token = get_tvdb_token()
+    except Exception as exc:
+        print(f"ERROR signing in to TheTVDB: {exc}")
+        return None
+    profile = search_add_series(script_dir, token, initial_query=guess)
     if profile is None:
-        folder_hints = series_folder_identity_candidates(folder)
-        guess = ""
-        if folder_hints:
-            hint = folder_hints[0]
-            guess = hint.title + (f" {hint.year}" if hint.year else "")
-        print(f"\nNo configured/cached Kurina profile confidently matches the selected media.")
-        print("Kurina can search TheTVDB and add this series persistently.")
-        try:
-            token = get_tvdb_token()
-        except Exception as exc:
-            print(f"ERROR signing in to TheTVDB: {exc}")
-            return None
-        profile = search_add_series(script_dir, token, initial_query=guess)
-        if profile is None:
-            return None
-        try:
-            update_profile_metadata(script_dir, profile, token)
-        except Exception as exc:
-            print(f"ERROR caching TheTVDB metadata: {exc}")
-            return None
-        return profile
-    if not ensure_profile_cache(script_dir, profile):
+        return None
+    try:
+        update_profile_metadata(script_dir, profile, token)
+    except Exception as exc:
+        print(f"ERROR caching TheTVDB metadata: {exc}")
         return None
     return profile
 

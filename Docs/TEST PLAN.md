@@ -1,4 +1,15 @@
-# Kurina v0.6.2.4 Test Plan
+# Kurina v0.6.2.5 Test Plan
+
+## v0.6.2.5 series-identity path-boundary gates
+
+1. `S01E01.mkv` provides no series identity; `Season 1` / `Saison 1` are skipped; the nearest meaningful show parent can resolve the series.
+2. Multilingual season labels are never accepted as series names.
+3. `Manga`, `Anime`, `Library` and `Collection` containers terminate folder identity ascent.
+4. Parent folders contribute labels only; their descendant media is never recursively scanned.
+5. A populated sibling `Bleach` tree cannot influence an Attack on Titan selection.
+6. `Shingeki no Kyojin` can resolve a unique exact TheTVDB alias for `Attack on Titan`.
+7. Assessment invokes configured-profile detection only on the selected subtree.
+8. All v0.6.2.4 ambiguity-inspection and earlier safety regressions remain green.
 
 ## v0.6.2.4 ambiguity-inspection gates
 

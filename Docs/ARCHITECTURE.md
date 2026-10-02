@@ -1,4 +1,10 @@
-# Kurina v0.6.2.4 — General Media Intelligence Architecture
+# Kurina v0.6.2.5 — General Media Intelligence Architecture
+
+## Series identity path boundary (v0.6.2.5)
+
+Series resolution is scope-bound. Strong filename identity remains first. When filenames are generic, configured-profile detection may inspect only the selected subtree; it never recursively evaluates parent folders. Kurina then walks the directory *path* upward, nearest first, and treats each parent label as evidence without reading sibling descendants. Season labels are skipped and collection containers such as `Manga`, `Anime`, `Library` and `Collection` terminate the walk. Exact known-profile aliases or unique exact TheTVDB title/alias matches may resolve automatically; everything weaker stays reviewable.
+
+This prevents sibling contamination such as `Manga/Bleach` influencing `Manga/Shingeki no Kyojin/Attack on Titan/Season 1`.
 
 v0.6 extends the v0.5 lifecycle without creating a second media engine.
 
