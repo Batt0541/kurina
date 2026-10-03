@@ -1,0 +1,37 @@
+KURINA v0.7.1.2 — SERIES SOURCE POLICY
+=======================================
+
+WHY THIS HOTFIX EXISTS
+----------------------
+Real-media testing on Bleach exposed two gaps in v0.7.1.1:
+
+1. “Reconfirm track/source choices” was wired into the main Remux workflow, but the user's latest Bleach run used Assessment → Fix / normalisation. That preparation path could therefore bypass the requested refresh and proceed with its ordinary inferred/ranked plan.
+2. Kurina only modelled ambiguity inside one episode. Bleach contains source variants such as `Français (lost108)` and `Français (lost108 + modif)` that can appear in different episodes rather than side-by-side in the same MKV. Kurina could therefore see exactly one full-French candidate in each file and never surface the series-level editorial choice.
+
+The reports also clarified why Settings showed no saved Bleach preference: the old result was not an explicit user decision. It came from semantic subtitle-role inference plus profile ranking evidence.
+
+CHANGES
+-------
+- Track/source refresh is now honoured by BOTH the main Remux workflow and Assessment → Fix / remux-normalisation preparation.
+- Adds batch-level subtitle source-variant review. Variants of one source lineage can be compared even when they occur in different episodes.
+- Profile-known sibling variants of an observed source lineage are surfaced during an explicit baseline refresh even when they are absent from the currently selected batch. This lets an early Bleach batch establish a rule for a later `lost108 + modif` episode.
+- A variant decision is durable per series + semantic role + source lineage, not per file-local track ID.
+- When choosing a preferred variant, the user chooses fallback policy explicitly:
+    1. STRICT — stop/review an episode if the preferred variant is unavailable.
+    2. FALLBACK ALLOWED — use another compatible variant of the same lineage.
+- Strict policy applies even when the rejected fallback is the only candidate in that episode; Kurina will not silently accept it merely because there is no same-file tie.
+- Saved variant policies are visible under Settings → Series Preferences.
+- Series Preferences wording now refers to the next “media preparation” because both Remux and Assessment Fix consume the same refresh request.
+- Bleach's legacy profile heuristic no longer favours `lost108 + modif`; the modified variant is negatively ranked and plain `lost108` is mildly preferred when no explicit user policy exists.
+
+IMPORTANT BEHAVIOUR
+-------------------
+Kurina still preserves semantic facts. `Français (ADN)` can be classified as sparse signs/forced while `Français (lost108)` is classified as full dialogue from strong event-density evidence. Those are different roles, not an arbitrary same-role tie.
+
+The new source-variant layer sits above that factual classification. It handles editorial variants of the SAME role/source lineage, such as `lost108` versus `lost108 + modif`.
+
+SAFETY
+------
+- No source-media or NAS mutation policy changed.
+- A strict source-variant preference fails closed when unavailable.
+- Protected mkvmerge command construction, output validation and atomic processing functions remain identical to v0.7.1.1.

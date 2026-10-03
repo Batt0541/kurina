@@ -2,6 +2,15 @@ KURINA — VERSION HISTORY (formerly Media Automator)
 =================================
 
 
+v0.7.1.2 — Series Source Policy
+- Fixes the refresh boundary: “Reconfirm track/source choices” now applies to both main Remux and Assessment → Fix / remux-normalisation preparation.
+- Adds batch-level subtitle source-variant policy, so variants such as `lost108` and `lost108 + modif` can be compared even when they occur in different episodes.
+- Baseline review may surface a profile-known sibling variant of an observed source lineage even when that variant is not present in the currently selected batch.
+- User chooses strict vs fallback-allowed behaviour when the preferred source variant is unavailable; strict policy produces REVIEW instead of silent substitution.
+- Saved series/role/source-lineage variant policy is visible and removable in Series Preferences.
+- Corrects the bundled Bleach legacy heuristic so `lost108 + modif` is no longer positively favoured.
+- 157 automated tests passing before final packaged-copy validation; protected remux command builder, output validator and atomic processor remain unchanged from v0.7.1.1.
+
 v0.7.1.1 — Decision Refresh Integration Fix
 - Fixes the v0.7.1 integration gap where helper-level features passed tests but could remain unreachable in real persistent workflows.
 - Japanese-series title choice now uses the current selected path, so an older Attack on Titan profile can still offer `Shingeki no Kyojin` even if that alias was never persisted.

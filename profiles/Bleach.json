@@ -169,11 +169,11 @@
     "fr": [
       {
         "contains": "lost108 + modif",
-        "score": 180
+        "score": -220
       },
       {
         "contains": "lost108 modif",
-        "score": 180
+        "score": -220
       },
       {
         "contains": "adn",
@@ -181,7 +181,7 @@
       },
       {
         "contains": "lost108",
-        "score": -40
+        "score": 40
       }
     ]
   },

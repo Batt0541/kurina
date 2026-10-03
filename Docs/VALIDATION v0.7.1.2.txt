@@ -1,0 +1,30 @@
+KURINA v0.7.1.2 — VALIDATION
+============================
+
+Automated regression suite: 157 tests — PASS
+Python compilation: PASS (38 Python files)
+Bundled profile JSON parse: PASS (11 profile files)
+RUN_KURINA.command shell syntax: PASS
+ZIP integrity: PASS
+Fresh extracted packaged-copy regression suite: 157 tests — PASS
+Fresh extracted Python/profile validation: PASS
+Fresh extracted launcher shell syntax: PASS
+
+Protected processing core compared to v0.7.1.1 using SHA-256 of exact function source:
+- build_mkvmerge_command: IDENTICAL
+  02aaf5faaf15327435d58c918709848379fe6bafd3feec5188d5722ce4cc6c00
+- validate_output: IDENTICAL
+  d51953f370a5c7fbc0e139b091b30fd7fab9bd081b2531152a359cebe3f2873e
+- process_plan: IDENTICAL
+  08976e2795da17b4a7638de5d4d5de61eabe26276163f733c703738141a1a4ad
+
+New v0.7.1.2 regressions include:
+- `lost108` and `lost108 + modif` resolve to one source lineage while remaining distinct variants.
+- Variants that occur in different episodes are detected as a batch-level editorial choice.
+- A profile-known sibling variant can be surfaced during baseline review even when absent from the currently selected batch.
+- A strict plain-lost108 policy rejects `lost108 + modif` when it is the only candidate instead of silently falling back.
+- Baseline review persists the chosen variant policy by series + semantic role + source lineage.
+- Series Preferences renders the saved variant policy and strict/fallback mode.
+- Assessment Fix consumes a pending track/source refresh and rebuilds planning in baseline-review mode rather than bypassing it.
+
+No source/NAS mutation policy changed. Protected media-processing core is identical to v0.7.1.1.

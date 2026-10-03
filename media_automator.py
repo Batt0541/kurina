@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compatibility entry point for Kurina v0.7.1.1.
+"""Compatibility entry point for Kurina v0.7.1.2.
 
 The canonical product starts through the modular ``kurina`` package. This file
 remains so older shortcuts/scripts continue to work during the strangler refactor.

@@ -6433,7 +6433,7 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
     return assessment_post_actions(
         script_dir=script_dir, profile=profile, library_root=library_root, network=network,
         episode_rows=episode_rows, missing_pairs=missing_pairs, extra_review=extra_review,
-        report=html_report, mkvmerge=mkvmerge, scope_choice=resolved_scope_choice,
+        report=html_report, mkvmerge=mkvmerge, scope_choice=resolved_scope_choice, titles=titles,
     )
 
 
@@ -6460,18 +6460,155 @@ def ambiguity_role(label: str) -> Optional[str]:
     return None
 
 
+def subtitle_source_family_key_from_name(name: str) -> str:
+    """Normalise a subtitle source label into a stable editorial family key."""
+    text = normalise_text(name)
+    text = re.sub(r"\bv(?:er(?:sion)?)?\s*\d+(?:\.\d+)*\b", " ", text)
+    text = re.sub(r"\b(?:full|subtitle|subtitles|forced|signs?|songs?)\b", " ", text)
+    text = re.sub(r"\b(?:francais|french|english|anglais|japanese|japonais|espanol|spanish|italian|italiano|portuguese|portugues)\b", " ", text)
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    return SPACE_RE.sub(" ", text).strip() or normalise_text(name)
+
+
 def subtitle_source_family_key(track: Track) -> str:
     """Stable-enough semantic key for subtitle source lineage.
 
     Track IDs are file-local and release version suffixes often change while the
     underlying source (e.g. lost108, ADN, DSNP) remains the same.
     """
-    text = normalise_text(track.name)
-    text = re.sub(r"\bv(?:er(?:sion)?)?\s*\d+(?:\.\d+)*\b", " ", text)
-    text = re.sub(r"\b(?:full|subtitle|subtitles|forced|signs?|songs?)\b", " ", text)
-    text = re.sub(r"\b(?:francais|french|english|anglais|japanese|japonais|espanol|spanish|italian|italiano|portuguese|portugues)\b", " ", text)
-    text = re.sub(r"[^a-z0-9]+", " ", text)
-    return SPACE_RE.sub(" ", text).strip() or normalise_text(track.name)
+    return subtitle_source_family_key_from_name(track.name)
+
+
+def subtitle_source_variant_lineage_key_from_name(name: str) -> str:
+    key = subtitle_source_family_key_from_name(name)
+    text = re.sub(
+        r"\b(?:modif(?:ied|ication)?|modified|restyled|styled|style|edit(?:ed)?|fixed|fix)\b",
+        " ",
+        key,
+    )
+    text = SPACE_RE.sub(" ", text).strip()
+    return text or key
+
+
+def subtitle_source_variant_lineage_key(track: Track) -> str:
+    """Collapse cosmetic/edit variants onto one subtitle source lineage.
+
+    Example: ``lost108`` and ``lost108 + modif`` are two variants of the same
+    editorial source lineage.  This lets a baseline review surface a meaningful
+    user choice even when the variants occur in different episodes and never
+    appear side-by-side inside one file.
+    """
+    return subtitle_source_variant_lineage_key_from_name(track.name)
+
+
+def _subtitle_variant_policy_key(role: str, lineage_key: str) -> str:
+    safe_lineage = re.sub(r"[^a-z0-9]+", "_", normalise_text(lineage_key)).strip("_") or "source"
+    return f"track_variant_policy:{role}:{safe_lineage}"
+
+
+def _load_subtitle_variant_policies(profile: dict, role: str) -> List[dict]:
+    if not role.startswith("sub_"):
+        return []
+    try:
+        sid = _series_id_from_profile(profile)
+        if sid is None:
+            return []
+        from kurina.storage import default_database
+        result = []
+        prefix = f"track_variant_policy:{role}:"
+        for item in default_database().user_decisions_for_series(int(sid)):
+            if not str(item.get("decision_key") or "").startswith(prefix):
+                continue
+            value = item.get("value")
+            if isinstance(value, dict):
+                result.append(value)
+        return result
+    except Exception:
+        return []
+
+
+def _save_subtitle_variant_policy(
+    profile: dict, role: str, lineage_key: str, preferred_track: Optional[Track] = None, *,
+    preferred_family_key: str = "", label: str = "", strict: bool
+) -> None:
+    try:
+        sid = _series_id_from_profile(profile)
+        if sid is None:
+            return
+        from kurina.storage import default_database
+        family_key = preferred_family_key or (subtitle_source_family_key(preferred_track) if preferred_track else "")
+        display = label or ((preferred_track.name or family_key) if preferred_track else family_key)
+        if not family_key:
+            return
+        default_database().set_user_decision(
+            int(sid),
+            _subtitle_variant_policy_key(role, lineage_key),
+            {
+                "role": role,
+                "lineage_key": lineage_key,
+                "preferred_family_key": family_key,
+                "label": display,
+                "strict": bool(strict),
+            },
+        )
+    except Exception:
+        pass
+
+
+def _clear_subtitle_variant_policy(profile: dict, role: str, lineage_key: str) -> None:
+    try:
+        sid = _series_id_from_profile(profile)
+        if sid is None:
+            return
+        from kurina.storage import default_database
+        default_database().clear_user_decision(int(sid), _subtitle_variant_policy_key(role, lineage_key))
+    except Exception:
+        pass
+
+
+def _apply_variant_policies_to_subtitle_candidates(
+    candidates: List[Track], profile: dict, role: str, plan: EpisodePlan
+) -> List[Track]:
+    """Apply explicit per-series subtitle variant policy before heuristic ranking.
+
+    A strict policy is a safety rule, not a score.  If a forbidden fallback is
+    the only candidate from that lineage, the episode becomes REVIEW instead of
+    silently accepting a track the user explicitly rejected.
+    """
+    if not candidates:
+        return candidates
+    policies = _load_subtitle_variant_policies(profile, role)
+    if not policies:
+        return candidates
+    result = list(candidates)
+    for policy in policies:
+        lineage = str(policy.get("lineage_key") or "")
+        preferred = str(policy.get("preferred_family_key") or "")
+        if not lineage or not preferred:
+            continue
+        lineage_candidates = [t for t in result if subtitle_source_variant_lineage_key(t) == lineage]
+        if not lineage_candidates:
+            continue
+        preferred_matches = [t for t in lineage_candidates if subtitle_source_family_key(t) == preferred]
+        if preferred_matches:
+            # Preserve unrelated source lineages while collapsing this lineage to
+            # the explicit preferred variant.
+            result = [t for t in result if subtitle_source_variant_lineage_key(t) != lineage] + preferred_matches
+            if len(preferred_matches) == 1:
+                plan.info.append(
+                    f"Using remembered {role} subtitle variant: {preferred_matches[0].name or 'track '+str(preferred_matches[0].id)}"
+                )
+            continue
+        if bool(policy.get("strict")):
+            labels = ", ".join(t.name or f"track {t.id}" for t in lineage_candidates)
+            message = (
+                f"Preferred subtitle variant {policy.get('label') or preferred} is unavailable for {role}; "
+                f"available same-lineage variant(s): {labels}"
+            )
+            if message not in plan.reviews:
+                plan.reviews.append(message)
+            result = [t for t in result if subtitle_source_variant_lineage_key(t) != lineage]
+    return result
 
 
 def _load_role_source_preference(profile: dict, role: str) -> Optional[dict]:
@@ -6505,6 +6642,12 @@ def _save_role_source_preference(profile: dict, role: str, track: Track) -> None
 
 
 def _apply_saved_subtitle_preference(candidates: List[Track], profile: dict, role: str, plan: EpisodePlan) -> List[Track]:
+    # Explicit variant policies apply even when only one candidate exists.  A
+    # strict user choice must be able to reject a known-bad fallback instead of
+    # being bypassed merely because Kurina sees no same-file ambiguity.
+    candidates = _apply_variant_policies_to_subtitle_candidates(candidates, profile, role, plan)
+    if not candidates:
+        return candidates
     saved = _load_role_source_preference(profile, role)
     if not saved or len(candidates) < 2:
         return candidates
@@ -6535,6 +6678,243 @@ def _apply_subtitle_family_to_pending_ambiguities(plans: List[EpisodePlan], role
 def _ambiguity_candidates(plan: EpisodePlan, ambiguity: dict) -> List[Track]:
     ids = {int(x) for x in ambiguity.get("candidate_ids", [])}
     return [t for t in tracks_from_json(plan.source_json or {}) if t.id in ids]
+
+
+def _subtitle_role_label(role: str) -> str:
+    kind, _, lang = role.partition(":")
+    language = LANG_DISPLAY.get(lang, lang or "Unknown")
+    if kind == "sub_full":
+        return f"full {language} subtitles"
+    if kind == "sub_forced":
+        return f"{language} signs/forced subtitles"
+    return role
+
+
+def _subtitle_tracks_for_role_review(plan: EpisodePlan, role: str) -> List[Track]:
+    """Return every currently plausible track for one subtitle role.
+
+    In baseline mode a same-file competition is represented as an ambiguity; a
+    unique role remains in ``plan.roles``.  Looking at both gives Kurina batch
+    visibility over source variants that occur in different episodes.
+    """
+    tracks: List[Track] = []
+    chosen = plan.roles.get(role)
+    if isinstance(chosen, Track):
+        tracks.append(chosen)
+    for ambiguity in plan.ambiguities:
+        if ambiguity_role(str(ambiguity.get("label") or "")) == role:
+            tracks.extend(_ambiguity_candidates(plan, ambiguity))
+    return dedupe_tracks(tracks)
+
+
+def subtitle_variant_lineage_stats(plans: List[EpisodePlan], role: str, profile: Optional[dict] = None) -> List[dict]:
+    """Summarise variants of the same subtitle source lineage across a batch.
+
+    When a profile already knows named variants of an *observed* lineage, include
+    them with zero current-batch coverage.  This is important for a baseline
+    refresh: selecting only Bleach's early episodes (which contain ``lost108``)
+    must still let the user declare that the later ``lost108 + modif`` variant is
+    not an acceptable fallback.  Profile knowledge is exposed as a choice only;
+    it never becomes a user preference until the user confirms it.
+    """
+    lineages: Dict[str, Dict[str, dict]] = {}
+    for plan in plans:
+        seen: set[tuple[str, str]] = set()
+        for track in _subtitle_tracks_for_role_review(plan, role):
+            lineage = subtitle_source_variant_lineage_key(track)
+            family = subtitle_source_family_key(track)
+            token = (lineage, family)
+            if token in seen:
+                continue
+            seen.add(token)
+            family_map = lineages.setdefault(lineage, {})
+            row = family_map.setdefault(family, {
+                "family_key": family,
+                "lineage_key": lineage,
+                "label": track.name or family,
+                "coverage": 0,
+                "example": track,
+            })
+            row["coverage"] += 1
+            label = track.name or family
+            if len(label) < len(str(row.get("label") or "")):
+                row["label"] = label
+                row["example"] = track
+
+    # Enrich only lineages that are actually present in the inspected batch.
+    # A historical/profile hint can reveal a known sibling variant, but cannot
+    # invent a new source lineage or silently select anything.
+    if profile and role.startswith("sub_"):
+        _kind, _, lang = role.partition(":")
+        observed_lineages = set(lineages)
+        for rule in profile.get("subtitle_name_rules", {}).get(lang, []):
+            label = str(rule.get("contains") or "").strip()
+            if not label:
+                continue
+            family = subtitle_source_family_key_from_name(label)
+            lineage = subtitle_source_variant_lineage_key_from_name(label)
+            if lineage not in observed_lineages:
+                continue
+            family_map = lineages.setdefault(lineage, {})
+            if family in family_map:
+                continue
+            family_map[family] = {
+                "family_key": family,
+                "lineage_key": lineage,
+                "label": label,
+                "coverage": 0,
+                "example": None,
+                "known_from_profile": True,
+            }
+    groups: List[dict] = []
+    for lineage, family_map in lineages.items():
+        variants = list(family_map.values())
+        if len(variants) < 2:
+            continue
+        variants.sort(key=lambda row: (-int(row["coverage"]), len(str(row["label"])), str(row["label"]).lower()))
+        groups.append({"lineage_key": lineage, "variants": variants})
+    groups.sort(key=lambda row: row["lineage_key"])
+    return groups
+
+
+def _remove_role_ambiguity_for_plan(plan: EpisodePlan, role: str) -> None:
+    for ambiguity in list(plan.ambiguities):
+        if ambiguity_role(str(ambiguity.get("label") or "")) != role:
+            continue
+        message = str(ambiguity.get("message") or "")
+        if message in plan.reviews:
+            plan.reviews.remove(message)
+        plan.ambiguities.remove(ambiguity)
+
+
+def apply_subtitle_variant_policy_to_plans(
+    plans: List[EpisodePlan], role: str, lineage_key: str, preferred_family_key: str, *, strict: bool
+) -> Tuple[int, int]:
+    """Apply one explicit subtitle-variant decision across an inspected batch.
+
+    Returns ``(preferred_applied, strict_exceptions)``.  Strict exceptions are
+    deliberately blocked rather than silently substituting a variant the user
+    has just rejected.
+    """
+    applied = 0
+    blocked = 0
+    for plan in plans:
+        candidates = [
+            t for t in _subtitle_tracks_for_role_review(plan, role)
+            if subtitle_source_variant_lineage_key(t) == lineage_key
+        ]
+        if not candidates:
+            continue
+        preferred = [t for t in candidates if subtitle_source_family_key(t) == preferred_family_key]
+        if len(preferred) == 1:
+            chosen = preferred[0]
+            # Resolve a structured same-role ambiguity if present.
+            resolved = False
+            for ambiguity in list(plan.ambiguities):
+                if ambiguity_role(str(ambiguity.get("label") or "")) != role:
+                    continue
+                amb_candidates = _ambiguity_candidates(plan, ambiguity)
+                if chosen in amb_candidates:
+                    apply_ambiguity_choice(plan, ambiguity, amb_candidates.index(chosen), False)
+                    resolved = True
+                    break
+            if not resolved:
+                plan.roles[role] = chosen
+            plan.info.append(f"Series source-variant choice for {_subtitle_role_label(role)}: {chosen.name or preferred_family_key}")
+            applied += 1
+            continue
+        if strict:
+            # Only non-preferred variants from this lineage are available.  Do
+            # not let the generic ambiguity resolver override the user's strict
+            # policy later in the same pre-flight.
+            _remove_role_ambiguity_for_plan(plan, role)
+            current = plan.roles.get(role)
+            if isinstance(current, Track) and subtitle_source_variant_lineage_key(current) == lineage_key:
+                plan.roles.pop(role, None)
+            labels = ", ".join(t.name or f"track {t.id}" for t in candidates)
+            message = (
+                f"Preferred {_subtitle_role_label(role)} variant is unavailable; "
+                f"same-lineage fallback withheld by user policy ({labels})"
+            )
+            if message not in plan.reviews:
+                plan.reviews.append(message)
+            blocked += 1
+    return applied, blocked
+
+
+def review_subtitle_source_variants(plans: List[EpisodePlan], profile: dict) -> bool:
+    """Ask once about source variants that only become visible across a batch.
+
+    This closes the Bleach/lost108 gap where ``lost108`` and ``lost108 + modif``
+    occurred in different episodes.  There was no same-file ambiguity, so older
+    Kurina builds could not ask even during an explicit re-confirmation.
+    """
+    roles: List[str] = []
+    for plan in plans:
+        for role in plan.roles:
+            if role.startswith("sub_") and role not in roles:
+                roles.append(role)
+        for ambiguity in plan.ambiguities:
+            role = ambiguity_role(str(ambiguity.get("label") or ""))
+            if role and role.startswith("sub_") and role not in roles:
+                roles.append(role)
+
+    completed = True
+    for role in roles:
+        for group in subtitle_variant_lineage_stats(plans, role, profile):
+            variants = group["variants"]
+            lineage = str(group["lineage_key"] or "source")
+            print("\n" + "=" * 74)
+            print(" PRE-FLIGHT — SUBTITLE SOURCE VARIANTS")
+            print("=" * 74)
+            print(f"Kurina found multiple variants of the same source lineage for {_subtitle_role_label(role)}.")
+            print("These variants do not need to occur in the same episode to matter as a series preference.")
+            print(f"\nSource lineage: {lineage}")
+            for idx, row in enumerate(variants, start=1):
+                print(f"  {idx} — {row['label']} · " + (f"present in {row['coverage']} episode(s)" if row["coverage"] else "known series/profile variant · not present in this selected batch"))
+            no_pref = len(variants) + 1
+            print(f"  {no_pref} — No variant preference; any compatible variant is acceptable")
+            print("  0 — Leave unresolved / cancel this preparation")
+            raw = input("\nWhich variant do you prefer? ").strip()
+            try:
+                number = int(raw)
+            except ValueError:
+                number = 0
+            if number == no_pref:
+                _clear_subtitle_variant_policy(profile, role, lineage)
+                print(green("✓ No variant preference saved for this source lineage."))
+                continue
+            if not (1 <= number <= len(variants)):
+                message = f"Subtitle source-variant review left unresolved for {_subtitle_role_label(role)} ({lineage})"
+                if plans and message not in plans[0].reviews:
+                    plans[0].reviews.append(message)
+                completed = False
+                continue
+            selected = variants[number - 1]
+            print("\nWhen that preferred variant is unavailable in an episode:")
+            print("  1 — Stop / review that episode rather than silently use another variant")
+            print("  2 — Allow another compatible variant of the same source lineage")
+            fallback = input("Choose [1]: ").strip() or "1"
+            strict = fallback != "2"
+            preferred_track = selected.get("example")
+            _save_subtitle_variant_policy(
+                profile, role, lineage, preferred_track,
+                preferred_family_key=str(selected["family_key"]),
+                label=str(selected["label"]),
+                strict=strict,
+            )
+            applied, blocked = apply_subtitle_variant_policy_to_plans(
+                plans, role, lineage, str(selected["family_key"]), strict=strict
+            )
+            suffix = "strict" if strict else "fallback allowed"
+            print(green(f"✓ Remembered {selected['label']} for {_subtitle_role_label(role)} ({suffix})."))
+            print(green(f"✓ Applied preferred variant to {applied} episode(s)."))
+            if blocked:
+                print(orange(
+                    f"◐ {blocked} episode(s) do not contain the preferred variant and are blocked for review "
+                    "instead of silently using the rejected fallback."
+                ))
+    return completed
 
 
 def ambiguity_signature(plan: EpisodePlan, ambiguity: dict) -> tuple:
@@ -7906,7 +8286,7 @@ def _fix_assessment_naming_rows(rows: List[dict], profile: dict, network: Option
     return success
 
 
-def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: List[dict], mkvmerge: str) -> int:
+def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: List[dict], mkvmerge: str, titles: TitleDB) -> int:
     plans: List[EpisodePlan] = []
     for row in episode_rows:
         if row.get("presence") != "PRESENT" or row.get("quality_control") == "PASS" or _episode_row_is_naming_only(row):
@@ -7921,7 +8301,28 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
         print("No track/content normalisation fixes can be prepared automatically from this assessment.")
         return 0
 
-    resolve_batch_ambiguities(plans, profile)
+    manual_refresh = _track_decision_refresh_requested(profile)
+    source_origin_refresh = batch_includes_series_origin(plans)
+    baseline_choice_review = manual_refresh or source_origin_refresh
+    variant_review_complete = True
+    if baseline_choice_review:
+        output_root_for_review = resolve_output_root(plans[0].source.parent, profile)
+        plans = rebuild_plans_for_baseline_choice_review(plans, profile, titles, output_root_for_review)
+        print("\n" + "=" * 74)
+        print(" SERIES BASELINE — RECONFIRM TRACK SOURCES")
+        print("=" * 74)
+        if manual_refresh and not source_origin_refresh:
+            print("You requested a fresh track/source review for this series in Settings.")
+        else:
+            print("This preparation batch includes the first episode of the series.")
+        print("Kurina is ignoring remembered source choices and profile ranking hints for")
+        print("competing candidates. It will also review source variants that occur in")
+        print("different episodes before any output is prepared.")
+        variant_review_complete = review_subtitle_source_variants(plans, profile)
+
+    resolve_batch_ambiguities(plans, profile, reuse_saved_preferences=not baseline_choice_review)
+    if baseline_choice_review and variant_review_complete and not any(p.ambiguities for p in plans):
+        _clear_track_decision_refresh(profile)
     blocked = [p for p in plans if p.status == "REVIEW"]
     targets = [p for p in plans if p.status in {"READY", "INCOMPLETE"}]
     if blocked:
@@ -7995,7 +8396,7 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
 def assessment_post_actions(*, script_dir: Path, profile: dict, library_root: Path,
                             network: Optional[Tuple[str, str]], episode_rows: List[dict],
                             missing_pairs: List[Tuple[int, int]], extra_review: List[dict],
-                            report: Path, mkvmerge: str, scope_choice: str) -> int:
+                            report: Path, mkvmerge: str, scope_choice: str, titles: TitleDB) -> int:
     """Keep the assessment context alive until the user explicitly leaves it."""
     naming_action_done = False
     while True:
@@ -8094,7 +8495,7 @@ def assessment_post_actions(*, script_dir: Path, profile: dict, library_root: Pa
                 print(orange(f"◐ {remaining} ambiguity decision(s) remain unresolved."))
             continue
         if key == "prepare":
-            success = _prepare_assessment_remuxes(script_dir, profile, episode_rows, mkvmerge)
+            success = _prepare_assessment_remuxes(script_dir, profile, episode_rows, mkvmerge, titles)
             if success:
                 output_root = resolve_output_root(library_root, profile)
                 print(green("✓ Remux/normalisation complete. Kurina verified the managed output automatically."))
@@ -9275,6 +9676,13 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
         print("competing candidates. Clear semantic facts (e.g. signs vs full dialogue)")
         print("remain intact. New choices will be remembered for later episodes and runs.")
 
+    # A baseline/re-confirmation is broader than same-file ties.  Review
+    # source-lineage variants that only become visible across the full batch
+    # (for example lost108 vs lost108 + modif in different Bleach episodes).
+    variant_review_complete = True
+    if baseline_choice_review:
+        variant_review_complete = review_subtitle_source_variants(plans, profile)
+
     mark_duplicate_outputs(plans)
 
     # Resolve track ties before any file is processed. This lets a full release
@@ -9290,7 +9698,7 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
         print(green("\n✓ Baseline review found no competing candidates for the same semantic role."))
         print("  Kurina therefore had no editorial track choice to ask you about in this batch.")
 
-    if baseline_choice_review and not any(p.ambiguities for p in plans):
+    if baseline_choice_review and variant_review_complete and not any(p.ambiguities for p in plans):
         _clear_track_decision_refresh(profile)
 
     manifest = load_manifest(output_root, profile)
@@ -9673,6 +10081,12 @@ def _decision_preference_label(item: dict) -> str:
         kind, _, lang = role.partition(":")
         role_label = "full subtitles" if kind == "sub_full" else "signs/forced subtitles"
         return f"{LANG_DISPLAY.get(lang, lang)} {role_label} → {value.get('label') or value.get('family_key') or 'saved source'}"
+    if key.startswith("track_variant_policy:"):
+        role = str(value.get("role") or "")
+        kind, _, lang = role.partition(":")
+        role_label = "full subtitles" if kind == "sub_full" else "signs/forced subtitles"
+        strict = " · strict" if bool(value.get("strict")) else " · fallback allowed"
+        return f"{LANG_DISPLAY.get(lang, lang)} {role_label} variant → {value.get('label') or value.get('preferred_family_key') or 'saved variant'}{strict}"
     return key
 
 
@@ -9740,7 +10154,7 @@ def series_preferences_menu() -> int:
                 print(f"  {i} — Forget {_decision_preference_label(item)}")
             refresh_no = len(decisions) + 1
             back_no = len(decisions) + 2
-            print(f"  {refresh_no} — {'Cancel pending track re-confirmation' if pending else 'Reconfirm track/source choices on next Remux'}")
+            print(f"  {refresh_no} — {'Cancel pending track re-confirmation' if pending else 'Reconfirm track/source choices on next media preparation'}")
             print(f"  {back_no} — Back")
             raw2 = input("Choose: ").strip()
             try:
@@ -9764,7 +10178,7 @@ def series_preferences_menu() -> int:
                     print(green("✓ Pending track/source re-confirmation cancelled."))
                 else:
                     _request_track_decision_refresh(sid)
-                    print(green("✓ Kurina will ignore remembered/ranked track choices on the next Remux for this series."))
+                    print(green("✓ Kurina will ignore remembered/ranked track choices on the next Remux or Assessment Fix for this series."))
                 continue
 
 def _validate_naming_pattern(pattern: str) -> Tuple[bool, str]:
