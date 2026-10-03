@@ -27,9 +27,8 @@ def _session_environment(session_id: str):
 class LifecycleService:
     """One product lifecycle: understand → assess → plan → execute → verify.
 
-    The validated v0.4 runtime still performs media-specific work behind an
-    adapter. v0.5 owns intent/session/state here so future UIs can reuse the same
-    lifecycle without inheriting Terminal navigation logic.
+    v0.7 keeps the validated compatibility engine behind ``EngineAdapter`` while
+    lifecycle/session ownership stays reusable by future interfaces.
     """
 
     def __init__(self, engine: Optional[EngineAdapter] = None):
@@ -41,13 +40,19 @@ class LifecycleService:
             sid = self.engine.series_id(profile)
             if sid is None:
                 continue
-            meta = profile.get("metadata", {})
+            meta = profile.get("metadata", {}) if isinstance(profile.get("metadata"), dict) else {}
+            identity = profile.get("series_identity", {}) if isinstance(profile.get("series_identity"), dict) else {}
+            presentation = profile.get("series_presentation", {}) if isinstance(profile.get("series_presentation"), dict) else {}
             default_order = str(meta.get("default_episode_order") or "auto")
             db.register_series(
                 sid,
                 self.engine.display_series_name(profile),
                 default_order,
                 self.engine.episode_order_label(profile, default_order),
+                provider_name=str(identity.get("provider_name") or meta.get("provider_name") or profile.get("profile_name") or ""),
+                original_language=str(identity.get("original_language") or profile.get("original_language") or ""),
+                presentation_source=str(presentation.get("source") or meta.get("presentation_name_source") or ""),
+                presentation_preference=str(presentation.get("preference") or meta.get("presentation_preference") or ""),
             )
         db.migrate_v050_episode_order_defaults_once()
         db.import_legacy_assessment_states_once(Path.home() / "Library" / "Application Support" / "Kurina" / "Library State")

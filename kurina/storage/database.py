@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
-DB_SCHEMA_VERSION = 2
+DB_SCHEMA_VERSION = 3
 
 
 def app_support_root() -> Path:
@@ -48,7 +48,11 @@ class KurinaDatabase:
                     series_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     provider TEXT NOT NULL DEFAULT 'thetvdb',
                     provider_series_id INTEGER,
+                    provider_name TEXT NOT NULL DEFAULT '',
+                    original_language TEXT NOT NULL DEFAULT '',
                     display_name TEXT NOT NULL,
+                    presentation_source TEXT NOT NULL DEFAULT '',
+                    presentation_preference TEXT NOT NULL DEFAULT '',
                     episode_order TEXT NOT NULL DEFAULT 'auto',
                     episode_order_label TEXT NOT NULL DEFAULT 'Auto (TheTVDB default)',
                     created_at TEXT NOT NULL,
@@ -114,13 +118,26 @@ class KurinaDatabase:
                 );
                 """
             )
+            # Additive schema migration: older Kurina databases keep all state.
+            existing_columns = {row[1] for row in con.execute("PRAGMA table_info(series)").fetchall()}
+            for column, ddl in {
+                "provider_name": "TEXT NOT NULL DEFAULT ''",
+                "original_language": "TEXT NOT NULL DEFAULT ''",
+                "presentation_source": "TEXT NOT NULL DEFAULT ''",
+                "presentation_preference": "TEXT NOT NULL DEFAULT ''",
+            }.items():
+                if column not in existing_columns:
+                    con.execute(f"ALTER TABLE series ADD COLUMN {column} {ddl}")
             con.execute(
                 "INSERT OR REPLACE INTO schema_meta(key,value) VALUES('schema_version',?)",
                 (str(DB_SCHEMA_VERSION),),
             )
 
     def register_series(self, provider_series_id: int, display_name: str,
-                        default_order: str = "auto", default_label: str = "Auto (TheTVDB default)") -> None:
+                        default_order: str = "auto", default_label: str = "Auto (TheTVDB default)",
+                        *, provider_name: str = "", original_language: str = "",
+                        presentation_source: str = "", presentation_preference: str = "") -> None:
+        """Register stable provider identity separately from library presentation."""
         now = datetime.now().isoformat(timespec="seconds")
         with self.connect() as con:
             row = con.execute(
@@ -129,13 +146,19 @@ class KurinaDatabase:
             ).fetchone()
             if row:
                 con.execute(
-                    "UPDATE series SET display_name=?, updated_at=? WHERE provider='thetvdb' AND provider_series_id=?",
-                    (display_name, now, int(provider_series_id)),
+                    """UPDATE series SET display_name=?, provider_name=?, original_language=?,
+                       presentation_source=?, presentation_preference=?, updated_at=?
+                       WHERE provider='thetvdb' AND provider_series_id=?""",
+                    (display_name, provider_name, original_language, presentation_source,
+                     presentation_preference, now, int(provider_series_id)),
                 )
             else:
                 con.execute(
-                    "INSERT INTO series(provider,provider_series_id,display_name,episode_order,episode_order_label,created_at,updated_at) VALUES('thetvdb',?,?,?,?,?,?)",
-                    (int(provider_series_id), display_name, default_order, default_label, now, now),
+                    """INSERT INTO series(provider,provider_series_id,provider_name,original_language,display_name,
+                       presentation_source,presentation_preference,episode_order,episode_order_label,created_at,updated_at)
+                       VALUES('thetvdb',?,?,?,?,?,?,?,?,?,?)""",
+                    (int(provider_series_id), provider_name, original_language, display_name, presentation_source,
+                     presentation_preference, default_order, default_label, now, now),
                 )
 
     def get_episode_order(self, provider_series_id: int, fallback: str = "auto") -> str:

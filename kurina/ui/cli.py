@@ -7,9 +7,12 @@ from pathlib import Path
 
 from kurina import __version__
 from kurina.adapters import EngineAdapter
-from kurina.engine import runtime
 from kurina.services import LifecycleService
 from kurina.storage import app_support_root, default_database
+
+
+def _red(text: str) -> str:
+    return f"\033[31m{text}\033[0m"
 
 
 def _banner() -> None:
@@ -99,5 +102,5 @@ def run() -> int:
             else:
                 print("Invalid selection.")
         except Exception as exc:
-            print(runtime.red(f"\n⚠ Kurina workflow error: {type(exc).__name__}: {exc}"))
+            print(_red(f"\n⚠ Kurina workflow error: {type(exc).__name__}: {exc}"))
             print("The current operation stopped safely; source media was not intentionally overwritten.")

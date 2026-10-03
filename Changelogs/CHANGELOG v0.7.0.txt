@@ -1,0 +1,65 @@
+KURINA v0.7.0 — FOUNDATION
+===========================
+
+PURPOSE
+-------
+v0.7.0 is the first architecture/foundation release after the v0.6 behaviour-discovery phase. It preserves validated media behaviour while extracting identity, evidence, presentation, settings/state and safety concepts from the compatibility runtime.
+
+CORE ARCHITECTURE
+-----------------
+- Added pure domain modules for identity/evidence, presentation policy, media models, portable text/naming and mutation safety.
+- Added application-layer series evidence and profile-contract validation that do not depend on Terminal, TheTVDB HTTP or the compatibility runtime.
+- Series path evidence now has explicit provenance (kind/source/path/ancestor distance) and remains selected-path scoped.
+- Moved Track, EpisodeIdentity, EpisodePlan, ExpectedEpisode and TitleDB to the domain layer while preserving compatibility imports through runtime.
+- Preserved recovery domain exports for backward compatibility.
+
+IDENTITY / PRESENTATION
+-----------------------
+- Stable provider identity is explicitly separate from library presentation.
+- Generated profiles persist `series_identity` and `series_presentation` records.
+- Japanese series naming now has an explicit preference: English→Romaji or Romaji→English.
+- English-first remains the default for existing-library stability; Settings → File Naming can switch to Romaji-first.
+- Per-series preference state is supported in the database without changing provider identity.
+- Arbitrary Latin localisations remain ineligible as Japanese Romaji unless provenance says they are trusted Japanese Latin presentation.
+- A profile contract gate catches contradictory provider IDs, missing presentation and unsafe generated Japanese names before workflow action.
+
+STATE / PERSISTENCE
+-------------------
+- User settings path/default/load/save ownership moved into `kurina/storage/settings.py`; runtime wrappers remain compatible.
+- Settings writes are atomic and a malformed existing settings file now fails closed instead of silently reverting the managed output root.
+- SQLite schema v3 adds provider_name, original_language, presentation_source and presentation_preference to series state.
+- v2 → v3 migration is additive and preserves existing episode-order/user state.
+
+SAFETY
+------
+- Added a deterministic managed-mutation domain guard.
+- Automatic media mutation must remain inside local Kurina-managed output.
+- Network destinations, destination path escapes and source=destination operations fail closed.
+- Workflow guards execute before the protected processing core.
+- Source immutability, NAS read-only behaviour, portable naming, provenance/recovery and closed-loop verification are preserved.
+
+UI / DEPENDENCY BOUNDARY
+------------------------
+- `kurina/ui/cli.py` is the single canonical Terminal interface.
+- `runtime.interactive_main()` delegates to it instead of maintaining a second menu.
+- The CLI depends on EngineAdapter rather than importing engine.runtime directly.
+- Domain/application modules contain no direct input()/print() interaction and do not import engine.runtime.
+
+STRANGLER MIGRATION
+-------------------
+`kurina/engine/runtime.py` remains a compatibility engine by design. TVDB transport, track policy, assessment rendering, execution/verification and much recovery orchestration will be extracted incrementally in later v0.7 releases. A ground-up rewrite was deliberately rejected because it would discard substantial real-media validation.
+
+PROTECTED CORE
+--------------
+`build_mkvmerge_command()`, `validate_output()` and `process_plan()` remain hash-identical to the validated protected baseline.
+
+DOCUMENTATION
+-------------
+- Added Docs/FOUNDATION AUDIT v0.7.0.md
+- Reframed Docs/ARCHITECTURE.md around inward dependency direction and explicit contracts.
+- Expanded Docs/TEST PLAN.md with foundation invariants and real-media acceptance tests.
+
+TESTS
+-----
+136 automated tests passing: 108 historical v0.5/v0.6 regressions + 28 v0.7 foundation/invariant tests.
+All Python modules compile, 11 bundled profiles parse, launcher shell syntax passes, and the package smoke-starts through the canonical UI.

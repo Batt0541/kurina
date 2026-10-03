@@ -1,3 +1,70 @@
+KURINA v0.7.0 — FOUNDATION TEST BUILD
+=====================================
+
+Kurina is a macOS-first local media-library intelligence, quality and normalisation system.
+
+WHY v0.7.0
+----------
+v0.6 proved Kurina's behaviour against real libraries, but too much product logic had accumulated inside one compatibility runtime. v0.7.0 begins a deliberate strangler refactor: preserve the validated media engine, move high-risk concepts behind explicit domain/application contracts, and make incorrect state harder to represent.
+
+This is NOT a ground-up rewrite. The protected MKVToolNix command builder, output validator and atomic processing function remain hash-identical to the validated baseline.
+
+FOUNDATION CHANGES
+------------------
+• Stable SERIES IDENTITY is now explicitly separate from LIBRARY PRESENTATION. A TVDB ID does not change when the user chooses English versus Japanese Romaji naming.
+• Series evidence now carries provenance and scope. Folder discovery walks the selected path only; sibling media cannot become identity evidence.
+• Japanese series naming is an explicit preference instead of an accidental provider fallback:
+    - English → Romaji (default for existing-library stability)
+    - Romaji → English
+  Change it under Settings → File Naming.
+• Arbitrary Latin localisations are not Romaji. Language provenance remains mandatory.
+• Core media models now live in the domain layer: Track, EpisodeIdentity, EpisodePlan, ExpectedEpisode and TitleDB.
+• User settings ownership moved into storage; compatibility runtime wrappers remain so older calls continue to work.
+• SQLite schema v3 stores provider/native identity separately from display/presentation state. Existing v2 databases migrate additively.
+• Generated profiles persist explicit `series_identity` and `series_presentation` objects.
+• A profile contract gate catches contradictory identity/presentation state before Assess/Remux can act.
+• A managed-mutation safety gate blocks automatic output mutations outside local Kurina-managed output.
+• `kurina/ui/cli.py` is now the single canonical Terminal interface. The compatibility runtime no longer owns a second top-level menu.
+• Domain/application code is independent from Terminal and the compatibility engine.
+• Recovery domain exports remain backward-compatible.
+
+ARCHITECTURE STATUS
+-------------------
+The large `kurina/engine/runtime.py` still exists intentionally as a COMPATIBILITY ENGINE. Replacing 9k+ lines of real-media-tested behaviour in one rewrite would be unsafe. v0.7 progressively extracts one concept at a time behind tests; new product logic should not be added directly to the monolith unless it is part of a compatibility bridge.
+
+See:
+  Docs/FOUNDATION AUDIT v0.7.0.md
+  Docs/ARCHITECTURE.md
+  Docs/TEST PLAN.md
+
+SAFETY INVARIANTS
+-----------------
+1. Original/source media is immutable in normal operation.
+2. Mounted NAS/SMB library media remains read-only by default.
+3. Automatic mutations are confined to local Kurina-managed output.
+4. Ambiguous evidence remains ambiguous; Kurina does not invent certainty.
+5. Stable provider identity survives presentation/order changes.
+6. Library filenames remain portable across macOS + SMB/Windows.
+7. Durable processing provenance survives output moves/deletion.
+8. `REMUX SUCCESSFUL` still requires fresh post-remux verification.
+
+FIRST ACCEPTANCE TESTS
+----------------------
+1. Re-run the Shingeki no Kyojin / Attack on Titans source. It should resolve TVDB 267440 without any Bleach sibling evidence.
+2. With the default naming preference it should present as `Attack on Titan`.
+3. Settings → File Naming → Japanese series title preference → Romaji first should change the presentation to `Shingeki no Kyojin` while keeping TVDB 267440.
+4. Re-run a Dragon Ball Z ambiguity case and confirm the detailed audio evidence is unchanged.
+5. Run a normal episodic remux and confirm the closed-loop assessment/final success gate remains unchanged.
+
+TEST STATUS
+-----------
+136 automated tests pass: all historical regressions plus 28 v0.7 foundation/invariant tests. The protected processing-core hashes are unchanged.
+
+
+===============================================================================
+HISTORICAL RELEASE NOTES (v0.6.x and earlier)
+===============================================================================
+
 
 SERIES IDENTITY EVIDENCE (v0.6.2.1)
 - Explicit series title/year in episodic filenames is now the strongest local identity evidence.

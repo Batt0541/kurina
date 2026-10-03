@@ -1,3 +1,3 @@
-"""Kurina v0.6.2.7 — English/Romaji presentation language provenance."""
+"""Kurina v0.7.0 — foundation architecture release."""
 
-__version__ = "0.6.2.7"
+__version__ = "0.7.0"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kurina v0.6.2.7
+"""Kurina v0.7.0
 
 Conservative MKV normaliser for macOS + MKVToolNix.
 
@@ -38,10 +38,39 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+from kurina.application.contracts import validate_series_profile_contract
+from kurina.application.series import (
+    clean_series_identity_text as _app_clean_series_identity_text,
+    collect_path_identity_hints as _app_collect_path_identity_hints,
+    folder_identity_hint as _app_folder_identity_hint,
+    is_generic_series_context as _app_is_generic_series_context,
+    series_identity_key as _app_series_identity_key,
+)
+from kurina.domain.identity import EvidenceKind, SeriesIdentityHint
+from kurina.domain.media import EpisodeIdentity, EpisodePlan, ExpectedEpisode, TitleDB, Track
+from kurina.domain.presentation import (
+    JapaneseNamePreference,
+    choose_series_presentation,
+)
+from kurina.domain.safety import MutationKind, MutationRequest, SafetyViolation, assert_managed_mutation
+from kurina.domain.text import (
+    canonical_series_library_name as _domain_canonical_series_library_name,
+    is_latin_presentation_text as _domain_is_latin_presentation_text,
+    normalise_text as _domain_normalise_text,
+    portable_filename_component as _domain_portable_filename_component,
+)
+from kurina.storage.settings import (
+    DEFAULT_FILENAME_PATTERN as _STORAGE_DEFAULT_FILENAME_PATTERN,
+    kurina_output_base as _storage_kurina_output_base,
+    load_user_settings as _storage_load_user_settings,
+    save_user_settings as _storage_save_user_settings,
+    settings_dir as _storage_settings_dir,
+    settings_path as _storage_settings_path,
+)
 
 from kurina.domain.recovery import (
     RecoveryDecision,
@@ -54,7 +83,7 @@ from kurina.domain.recovery import (
 )
 
 APP_NAME = "Kurina"
-APP_VERSION = "0.6.2.7"
+APP_VERSION = "0.7.0"
 LEGACY_APP_NAME = "Media Automator"
 
 MKVMERGE_CANDIDATES = [
@@ -142,99 +171,11 @@ DEFAULT_IGNORED_MEDIA_FOLDERS = {
 }
 
 
-@dataclass
-class Track:
-    id: int
-    type: str
-    language: str
-    language_ietf: str
-    name: str
-    default: bool
-    forced: bool
-    commentary: bool
-    hearing_impaired: bool
-    visual_impaired: bool
-    codec: str
-    channels: Optional[int]
-    num_index_entries: Optional[int]
-    raw: dict = field(repr=False)
-
-    @property
-    def text(self) -> str:
-        return normalise_text(self.name)
-
-
-@dataclass
-class EpisodeIdentity:
-    absolute: Optional[int] = None
-    season: Optional[int] = None
-    episode: Optional[int] = None
-    title: str = ""
-
-
-@dataclass
-class EpisodePlan:
-    source: Path
-    identity: EpisodeIdentity = field(default_factory=EpisodeIdentity)
-    source_season: Optional[int] = None
-    hs: bool = False
-    output: Optional[Path] = None
-    roles: Dict[str, Track] = field(default_factory=dict)
-    drop_tracks: List[Track] = field(default_factory=list)
-    info: List[str] = field(default_factory=list)
-    warnings: List[str] = field(default_factory=list)
-    incomplete: List[str] = field(default_factory=list)
-    metadata_issues: List[str] = field(default_factory=list)
-    reviews: List[str] = field(default_factory=list)
-    ambiguities: List[dict] = field(default_factory=list, repr=False)
-    done_reason: str = ""
-    processed_reason: str = ""
-    processed_output: Optional[Path] = None
-    source_json: Optional[dict] = field(default=None, repr=False)
-    copy_only: bool = False
-
-    @property
-    def quality_status(self) -> str:
-        return "INCOMPLETE" if self.incomplete else "COMPLETE"
-
-    @property
-    def status(self) -> str:
-        if self.reviews:
-            return "REVIEW"
-        if self.metadata_issues:
-            return "REVIEW"
-        if self.processed_reason:
-            return "PROCESSED"
-        if self.incomplete:
-            return "INCOMPLETE"
-        if self.done_reason:
-            return "DONE"
-        return "READY"
-
-    @property
-    def processable(self) -> bool:
-        return self.status in {"READY", "INCOMPLETE"}
-
-    @property
-    def reprocessable(self) -> bool:
-        return self.status == "PROCESSED"
-
-
-@dataclass
-class TitleDB:
-    by_absolute: Dict[int, Tuple[int, int, str]] = field(default_factory=dict)
-    by_season_episode: Dict[Tuple[int, int], str] = field(default_factory=dict)
-    source: str = "none"
-
 
 # ---------- text helpers ----------
 
 def normalise_text(value: Optional[str]) -> str:
-    if not value:
-        return ""
-    value = unicodedata.normalize("NFKD", value)
-    value = "".join(ch for ch in value if not unicodedata.combining(ch))
-    return SPACE_RE.sub(" ", value).strip().lower()
+    return _domain_normalise_text(value)
 
 
 def is_supported_media_file(path: Path) -> bool:
@@ -266,33 +207,7 @@ def folder_looks_episodic(folder: Path) -> bool:
 
 
 def portable_filename_component(value: str, *, fallback: str = "") -> str:
-    """Return a readable component safe for macOS + SMB/Windows libraries.
-
-    Kurina previously only removed "/" and ":". That is valid enough on a
-    local macOS filesystem, but names containing Windows-reserved characters
-    such as "?" can be exposed by Samba/Synology as opaque hash2 aliases.
-    The canonical name is now portable before any media is written.
-    """
-    value = unicodedata.normalize("NFC", str(value or "")).strip()
-    value = value.replace("?!", "!").replace("!?", "!")
-    value = re.sub(r"\?(?=\s+\S)", " - ", value)
-    value = value.replace("?", "")
-    value = value.replace('"', "'")
-    value = SMB_DASH_FILENAME_CHARS.sub(" - ", value)
-    value = SMB_REMOVE_FILENAME_CHARS.sub("", value)
-    value = SMB_CONTROL_CHARS.sub(" ", value)
-    value = SPACE_RE.sub(" ", value).strip()
-    # Punctuation boundaries can meet an existing pattern separator (for
-    # example "...? - {title}"). Collapse only empty repeated separators;
-    # meaningful "A - B - C" text is preserved.
-    value = re.sub(r"(?:\s*-\s*){2,}", " - ", value)
-    value = SPACE_RE.sub(" ", value).strip()
-    value = value.rstrip(". -")
-    if not value:
-        value = fallback
-    if value.upper() in WINDOWS_RESERVED_COMPONENTS:
-        value = f"{value} - Media"
-    return value
+    return _domain_portable_filename_component(value, fallback=fallback)
 
 
 def clean_filename_title(title: str) -> str:
@@ -447,10 +362,10 @@ def library_state_dir() -> Path:
 
 
 def settings_dir() -> Path:
-    return app_support_root() / "Settings"
+    return _storage_settings_dir()
 
 
-DEFAULT_FILENAME_PATTERN = "{show} s{season:02d}e{episode:02d} - {title}.mkv"
+DEFAULT_FILENAME_PATTERN = _STORAGE_DEFAULT_FILENAME_PATTERN
 
 
 def reports_dir() -> Path:
@@ -458,32 +373,41 @@ def reports_dir() -> Path:
 
 
 def settings_path() -> Path:
-    return settings_dir() / "settings.json"
+    return _storage_settings_path()
 
 
 def load_user_settings() -> dict:
-    defaults = {
-        "output_root": str(Path.home() / "Downloads" / "Kurina Output"),
-        "filename_pattern": DEFAULT_FILENAME_PATTERN,
-    }
-    path = settings_path()
-    if path.exists():
-        try:
-            loaded = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                defaults.update({k: v for k, v in loaded.items() if v not in {None, ""}})
-        except Exception:
-            pass
-    return defaults
+    return _storage_load_user_settings()
 
 
 def save_user_settings(data: dict) -> None:
-    settings_dir().mkdir(parents=True, exist_ok=True)
-    settings_path().write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    _storage_save_user_settings(data)
+
+
+def japanese_series_name_preference(profile: Optional[dict] = None) -> JapaneseNamePreference:
+    """Resolve presentation policy without confusing it with metadata identity.
+
+    A per-series decision, when present, outranks the global preference.  The
+    global default remains English-first for backwards-compatible library
+    stability; users who prefer anime romaji can switch it once in Settings.
+    """
+    if profile:
+        try:
+            sid = _series_id_from_profile(profile)
+            if sid is not None:
+                from kurina.storage import default_database
+                saved = default_database().get_user_decision(int(sid), "series_name_preference")
+                if isinstance(saved, dict):
+                    return JapaneseNamePreference.parse(saved.get("value"))
+                if saved:
+                    return JapaneseNamePreference.parse(saved)
+        except Exception:
+            pass
+    return JapaneseNamePreference.parse(load_user_settings().get("japanese_series_name_preference"))
 
 
 def kurina_output_base() -> Path:
-    return Path(str(load_user_settings().get("output_root") or (Path.home() / "Downloads" / "Kurina Output"))).expanduser()
+    return _storage_kurina_output_base()
 
 
 def safe_series_folder_name(value: str) -> str:
@@ -627,22 +551,7 @@ def initialise_persistent_storage(script_dir: Path) -> List[str]:
 
 
 def canonical_series_library_name(value: str) -> str:
-    """Return the yearless human-facing title used for episodic library naming.
-
-    Provider/search identities often append a disambiguation year (for example
-    ``Sugar (2024)`` or ``Doctor Who [2005]``).  Kurina keeps that year as
-    identity evidence, but the user's canonical episodic naming convention is
-    ``<Series> sXXeXX - <Episode>.mkv`` with no year in the series title.
-
-    A title that is itself only a year (for example ``1923``) is preserved.
-    """
-    text = SPACE_RE.sub(" ", unicodedata.normalize("NFC", str(value or ""))).strip()
-    if not text:
-        return text
-    # Only strip explicit trailing disambiguation syntax.  Do not remove a bare
-    # four-digit title such as the series ``1923``.
-    stripped = re.sub(r"\s*[\(\[]((?:19|20)\d{2})[\)\]]\s*$", "", text).strip(" -_")
-    return stripped or text
+    return _domain_canonical_series_library_name(value)
 
 
 def display_series_name(profile: dict) -> str:
@@ -655,6 +564,21 @@ def display_series_name(profile: dict) -> str:
 
 def safe_report_series_name(profile: dict) -> str:
     return portable_filename_component(display_series_name(profile), fallback="Series") or "Series"
+
+
+def profile_contract_errors(profile: dict) -> List[str]:
+    return [issue.message for issue in validate_series_profile_contract(profile)]
+
+
+def require_valid_series_profile(profile: dict) -> bool:
+    problems = profile_contract_errors(profile)
+    if not problems:
+        return True
+    print(red("\n⚠ SERIES IDENTITY/PRESENTATION CONTRACT FAILED"))
+    for problem in problems:
+        print(red(f"  ⚠ {problem}"))
+    print("Kurina stopped before planning or mutating media. Provider identity and library presentation must be internally consistent.")
+    return False
 
 
 def discover_profiles(script_dir: Path) -> List[Path]:
@@ -709,51 +633,15 @@ def profile_detection_aliases(profile: dict) -> List[str]:
 
 
 
-@dataclass
-class SeriesIdentityHint:
-    title: str
-    year: str = ""
-    source: str = ""
-    matches: int = 0
-    total: int = 0
-    confidence: float = 0.0
 
-
-_GENERIC_SERIES_CONTEXT = {
-    "downloads", "download", "movies", "movie", "tv", "television", "shows",
-    "series", "media", "video", "videos", "mega", "temp", "tmp", "complete",
-    "completed", "incoming", "unsorted", "new",
-    # Collection/library containers are context boundaries, not show identities.
-    "manga", "anime", "animation", "library", "libraries", "collection", "collections",
-}
-
-# Season-directory labels are episode-order context, never series identity.
-# Keep this intentionally language-aware because source libraries often mix
-# English/French/German/Spanish/Italian/Dutch naming even when the show itself
-# has another title.
-_SEASON_FOLDER_RE = re.compile(
-    r"(?i)^(?:season|saison|staffel|temporada|stagione|seizoen|sezon|säsong|sesong|сезон|シーズン|s)\s*0*\d+"
-    r"(?:\s*[-–—._:]\s*.*)?$"
-)
 
 
 def _series_identity_key(value: str) -> str:
-    value = re.sub(r"\((?:19|20)\d{2}\)", " ", value)
-    value = re.sub(r"\b(?:19|20)\d{2}\b", " ", value)
-    return normalise_text(re.sub(r"[^\w]+", " ", value))
+    return _app_series_identity_key(value)
 
 
 def _clean_series_identity_text(value: str) -> Tuple[str, str]:
-    value = unicodedata.normalize("NFC", value or "")
-    value = re.sub(r"^[\s._-]*(?:\[[^\]]+\][\s._-]*)+", "", value)
-    value = re.sub(r"[._]+", " ", value)
-    value = SPACE_RE.sub(" ", value).strip(" -_[]()")
-    year = ""
-    years = re.findall(r"(?:^|[ (\[])((?:19|20)\d{2})(?=$|[ )\]])", value)
-    if years:
-        year = years[-1]
-        value = re.sub(r"\s*[([]?" + re.escape(year) + r"[)\]]?\s*$", "", value).strip(" -_")
-    return value.strip(), year
+    return _app_clean_series_identity_text(value)
 
 
 def series_identity_from_filename(path: Path) -> Optional[SeriesIdentityHint]:
@@ -773,11 +661,11 @@ def series_identity_from_filename(path: Path) -> Optional[SeriesIdentityHint]:
     prefix = stem[:token.start()].strip(" ._-[]()")
     title, year = _clean_series_identity_text(prefix)
     key = _series_identity_key(title)
-    if not key or key in _GENERIC_SERIES_CONTEXT:
+    if not key or _app_is_generic_series_context(key):
         return None
     if re.fullmatch(r"(?i)(?:episode|ep|season|series|show)(?:\s+\d+)?", title.strip()):
         return None
-    return SeriesIdentityHint(title=title, year=year, source="filename", matches=1, total=1, confidence=0.98)
+    return SeriesIdentityHint(title=title, year=year, source="filename", matches=1, total=1, confidence=0.98, kind=EvidenceKind.FILENAME, path=path)
 
 
 def infer_series_identity_from_media(folder: Path) -> Optional[SeriesIdentityHint]:
@@ -810,45 +698,15 @@ def infer_series_identity_from_media(folder: Path) -> Optional[SeriesIdentityHin
     if top["years"]:
         year = sorted(top["years"].items(), key=lambda kv: kv[1], reverse=True)[0][0]
     confidence = min(0.995, 0.90 + coverage * 0.095)
-    return SeriesIdentityHint(str(top["title"]), year, "filename-consensus", count, total, confidence)
+    return SeriesIdentityHint(str(top["title"]), year, "filename-consensus", count, total, confidence, EvidenceKind.FILENAME_CONSENSUS, folder, 0)
 
 
 def _folder_identity_hint(folder: Path) -> Optional[SeriesIdentityHint]:
-    name = folder.name.strip()
-    norm = normalise_text(name)
-    if not name or norm in _GENERIC_SERIES_CONTEXT:
-        return None
-    if _SEASON_FOLDER_RE.fullmatch(name):
-        return None
-    title, year = _clean_series_identity_text(name)
-    if not _series_identity_key(title):
-        return None
-    return SeriesIdentityHint(title, year, "folder", 1, 1, 0.70)
+    return _app_folder_identity_hint(folder)
 
 
 def series_folder_identity_candidates(folder: Path, max_levels: int = 6) -> List[SeriesIdentityHint]:
-    """Walk the *path* upward, nearest first, without scanning sibling media.
-
-    This is deliberately different from recursively assessing parent folders. A
-    parent folder contributes only its own label (for example ``Attack on Titan``);
-    media in sibling branches such as ``Manga/Bleach`` can never become evidence
-    for the selected show.
-    """
-    result: List[SeriesIdentityHint] = []
-    current = folder
-    for _ in range(max_levels):
-        norm = normalise_text(current.name.strip())
-        hint = _folder_identity_hint(current)
-        if hint:
-            result.append(hint)
-        # Generic collection containers are hard identity boundaries. Their own
-        # label is not evidence and Kurina never searches their descendants.
-        if norm in _GENERIC_SERIES_CONTEXT:
-            break
-        if current.parent == current:
-            break
-        current = current.parent
-    return result
+    return _app_collect_path_identity_hints(folder, max_levels=max_levels)
 
 
 def profile_for_series_identity_hint(script_dir: Path, hint: SeriesIdentityHint) -> Optional[dict]:
@@ -862,21 +720,7 @@ def profile_for_series_identity_hint(script_dir: Path, hint: SeriesIdentityHint)
 
 
 def _is_latin_presentation_text(value: str) -> bool:
-    """Return True when human-facing text contains only Latin alphabetic script."""
-    text = unicodedata.normalize("NFC", str(value or "")).strip()
-    if not text:
-        return False
-    has_content = any(ch.isalnum() for ch in text)
-    for ch in text:
-        if not ch.isalpha():
-            continue
-        try:
-            name = unicodedata.name(ch)
-        except ValueError:
-            return False
-        if "LATIN" not in name:
-            return False
-    return has_content
+    return _domain_is_latin_presentation_text(value)
 
 
 def _translation_named_values(value: Any, preferred_language: str = "eng") -> List[str]:
@@ -1014,56 +858,60 @@ def _series_original_language(search_result: dict) -> str:
     return canonical_language_value(raw)
 
 
-def preferred_series_presentation_name(search_result: dict, fallback_hint: str = "") -> str:
-    """Choose a safe series presentation name.
+def select_series_presentation(search_result: dict, fallback_hint: str = "",
+                               preference: Optional[JapaneseNamePreference] = None):
+    """Return a provenance-carrying library presentation selection.
 
-    Japanese series use a strict contract: explicit English first, then a
-    trusted local Latin identity hint (normally romaji), then a Japanese-tagged
-    Latin title. Arbitrary Latin localisations are never treated as romaji.
+    The caller supplies only language-labelled provider translations and the
+    local identity hint that actually led to this provider record. Arbitrary
+    Latin aliases are intentionally not eligible as Japanese romaji.
     """
     original = _series_original_language(search_result)
+    pref = preference or japanese_series_name_preference()
 
-    # Fields whose semantics explicitly identify them as English are safe.
+    english_candidates: List[str] = []
     for key in ("english_name", "englishName"):
         value = str(search_result.get(key) or "").strip()
-        if value and _is_latin_presentation_text(value):
-            return canonical_series_library_name(value)
+        if value:
+            english_candidates.append(value)
+    english_candidates.extend(_translation_named_values_strict(search_result.get("translations"), "eng"))
 
-    for candidate in _translation_named_values_strict(search_result.get("translations"), "eng"):
-        if _is_latin_presentation_text(candidate):
-            return canonical_series_library_name(candidate)
+    trusted_hints: List[str] = []
+    if fallback_hint.strip():
+        trusted_hints.append(fallback_hint.strip())
 
+    japanese_romaji: List[str] = []
     if original == "ja":
-        # The path/filename identity that actually led Kurina to this TVDB record
-        # is trusted ahead of unrelated provider localisations.
-        hint = fallback_hint.strip()
-        if hint and _is_latin_presentation_text(hint):
-            return canonical_series_library_name(hint)
-
-        for candidate in _translation_named_values_strict(search_result.get("translations"), "jpn"):
-            if _is_latin_presentation_text(candidate):
-                return canonical_series_library_name(candidate)
-
-        # Some TVDB Japanese records use a romaji/English canonical name directly.
+        japanese_romaji.extend(_translation_named_values_strict(search_result.get("translations"), "jpn"))
+        # A Japanese provider record may itself expose a Latin canonical name.
+        # This is eligible only because the record's original language is known.
         for key in ("name", "title"):
             value = str(search_result.get(key) or "").strip()
             if value and _is_latin_presentation_text(value):
-                return canonical_series_library_name(value)
-        return ""
+                japanese_romaji.append(value)
 
-    # Non-Japanese series keep the established provider-facing behaviour, but
-    # prefer the local identity hint before unrelated translated aliases.
-    hint = fallback_hint.strip()
-    if hint and _is_latin_presentation_text(hint):
-        return canonical_series_library_name(hint)
-    for key in ("name_translated", "nameTranslated", "name", "title"):
-        value = str(search_result.get(key) or "").strip()
-        if value and _is_latin_presentation_text(value):
-            return canonical_series_library_name(value)
-    return ""
+    provider_candidates = [
+        str(search_result.get(key) or "").strip()
+        for key in ("name_translated", "nameTranslated", "name", "title")
+        if str(search_result.get(key) or "").strip()
+    ]
+    return choose_series_presentation(
+        original_language=original,
+        english_candidates=english_candidates,
+        trusted_identity_hints=trusted_hints,
+        japanese_romaji_candidates=japanese_romaji,
+        provider_candidates=provider_candidates,
+        japanese_preference=pref,
+    )
 
 
-def _persist_generated_series_presentation(profile: dict, name: str, source: str, discovery_alias: str = "") -> dict:
+def preferred_series_presentation_name(search_result: dict, fallback_hint: str = "") -> str:
+    selected = select_series_presentation(search_result, fallback_hint=fallback_hint)
+    return selected.value if selected else ""
+
+
+def _persist_generated_series_presentation(profile: dict, name: str, source: str, discovery_alias: str = "",
+                                           preference: Optional[JapaneseNamePreference] = None) -> dict:
     clean = canonical_series_library_name(name)
     if not clean:
         return profile
@@ -1071,16 +919,27 @@ def _persist_generated_series_presentation(profile: dict, name: str, source: str
     output.pop("folder_name", None)
     output["location"] = "central"
     metadata = dict(profile.get("metadata", {}))
-    metadata["presentation_policy"] = "english-or-japanese-romaji"
-    metadata["presentation_policy_version"] = 2
+    pref = preference or japanese_series_name_preference(profile)
+    metadata["presentation_policy"] = "language-provenance"
+    metadata["presentation_policy_version"] = 3
     metadata["presentation_name_source"] = source
+    metadata["presentation_preference"] = pref.value
     if discovery_alias.strip():
         metadata["discovery_alias"] = discovery_alias.strip()
+    presentation = dict(profile.get("series_presentation", {}))
+    presentation.update({
+        "name": clean,
+        "source": source,
+        "preference": pref.value,
+    })
+    if discovery_alias.strip():
+        presentation["discovery_alias"] = discovery_alias.strip()
     return _persist_profile_updates(profile, {
         "library_name": clean,
         "show_name": clean,
         "output": output,
         "metadata": metadata,
+        "series_presentation": presentation,
     })
 
 
@@ -2956,6 +2815,18 @@ def missing_preserved_outputs(before: set[str], targets: Iterable[Path]) -> List
     return missing
 
 
+def assert_plan_destination_is_managed(plan: EpisodePlan, output_root: Path, conflict_action: str = "skip") -> None:
+    """Second-line safety gate before entering the validated processing core."""
+    if plan.output is None:
+        raise SafetyViolation("Processing plan has no destination")
+    destination = version_output_path(output_root, plan) if conflict_action == "keep_both" else plan.output
+    assert_managed_mutation(MutationRequest(
+        kind=MutationKind.REPLACE_MANAGED_OUTPUT if destination.exists() else MutationKind.CREATE_OUTPUT,
+        source=plan.source, destination=destination, managed_root=output_root,
+        network_destination=bool(network_mount_for_path(output_root)),
+    ))
+
+
 def copy_compliant_plan(mkvmerge: str, plan: EpisodePlan, profile: dict, log, *, output_root: Path,
                         manifest: dict, conflict_action: str = "skip") -> bool:
     """Centralise an already-compliant source without remuxing its MKV streams."""
@@ -2967,6 +2838,10 @@ def copy_compliant_plan(mkvmerge: str, plan: EpisodePlan, profile: dict, log, *,
     if existed_before and conflict_action == "skip":
         log(f"SKIP EXISTING: {destination}")
         return False
+    assert_managed_mutation(MutationRequest(
+        kind=MutationKind.COPY_TO_MANAGED_OUTPUT, source=plan.source, destination=destination,
+        managed_root=output_root, network_destination=bool(network_mount_for_path(output_root)),
+    ))
     destination.parent.mkdir(parents=True, exist_ok=True)
     temp = destination.with_name(destination.stem + ".PARTIAL.mkv")
     if temp.exists():
@@ -3494,18 +3369,13 @@ def update_profile_metadata(script_dir: Path, profile: dict, token: str) -> Path
         series_response = tvdb_http(f"/series/{series_id}", token=token)
     series = series_response.get("data", {}) if isinstance(series_response.get("data"), dict) else {}
     if bool(profile.get("metadata", {}).get("generated")):
-        english_series_name = fetch_tvdb_series_presentation_title(token, series_id, language)
-        if english_series_name:
-            _persist_generated_series_presentation(profile, english_series_name, "tvdb:eng")
-        else:
-            ensure_latin_generated_profile_name(profile)
-            if canonical_language_value(str(profile.get("original_language") or "")) == "ja":
-                source = str(profile.get("metadata", {}).get("presentation_name_source") or "")
-                current = str(profile.get("library_name") or profile.get("show_name") or "").strip()
-                if source not in {"tvdb:eng", "identity-hint", "tvdb:jpn-romaji", "provider:jpn-romaji"} or not _is_latin_presentation_text(current):
-                    raise RuntimeError(
-                        "TheTVDB did not provide an English series title and Kurina has no trusted Japanese-romaji identity hint."
-                    )
+        presentation_ok, _ = _ensure_generated_series_presentation(
+            profile, token=token, fallback_hint=str(profile.get("metadata", {}).get("discovery_alias") or "")
+        )
+        if not presentation_ok:
+            raise RuntimeError(
+                "Kurina could not resolve a trusted library-facing series title without changing provider identity."
+            )
     season_types_meta = series.get("seasonTypes", []) if isinstance(series, dict) else []
     if not isinstance(season_types_meta, list):
         season_types_meta = []
@@ -3916,43 +3786,26 @@ def create_generated_profile(script_dir: Path, search_result: dict, library_name
     series_id = int(search_result["_series_id"])
     existing = profile_for_tvdb_id(script_dir, series_id)
     if existing:
-        existing = ensure_latin_generated_profile_name(existing, fallback_hint=library_name)
-        current = str(existing.get("library_name") or existing.get("show_name") or existing.get("profile_name") or "").strip()
-        if not _is_latin_presentation_text(current) and _is_latin_presentation_text(library_name):
-            output = dict(existing.get("output", {}))
-            output.pop("folder_name", None)
-            output["location"] = "central"
-            clean_library_name = canonical_series_library_name(library_name.strip())
-            existing = _persist_profile_updates(existing, {"library_name": clean_library_name, "show_name": clean_library_name, "output": output})
+        ok, _ = _ensure_generated_series_presentation(existing, fallback_hint=library_name)
+        if not ok:
+            return None
         return existing
 
     provider_name = str(search_result.get("name") or search_result.get("title") or f"TVDB {series_id}").strip()
-    name = preferred_series_presentation_name(search_result, fallback_hint=library_name)
-    if not name:
-        print("\nERROR: TheTVDB match has no English or Latin-script/romaji title Kurina can use safely for library naming.")
-        print("Kurina will not create folders or episode filenames in a non-Latin script.")
-        return None
     raw_lang = str(search_result.get("primary_language") or "").strip()
     original = _prompt_supported_original_language(raw_lang)
     if not original:
         print("Cancelled. No profile was created.")
         return None
 
-    explicit_english_candidates: List[str] = []
-    for key in ("english_name", "englishName"):
-        value = str(search_result.get(key) or "").strip()
-        if value:
-            explicit_english_candidates.append(value)
-    explicit_english_candidates.extend(_translation_named_values_strict(search_result.get("translations"), "eng"))
-    explicit_english = next((canonical_series_library_name(x) for x in explicit_english_candidates if _is_latin_presentation_text(x)), "")
-    if explicit_english and explicit_english == canonical_series_library_name(name):
-        presentation_source = "tvdb:eng"
-    elif library_name.strip() and canonical_series_library_name(library_name.strip()) == canonical_series_library_name(name):
-        presentation_source = "identity-hint"
-    elif original == "ja":
-        presentation_source = "provider:jpn-romaji"
-    else:
-        presentation_source = "provider"
+    preference = japanese_series_name_preference()
+    selection = select_series_presentation(search_result, fallback_hint=library_name, preference=preference)
+    if not selection:
+        print("\nERROR: TheTVDB match has no trusted English or Japanese-romaji title Kurina can use safely for library naming.")
+        print("Kurina will not create folders or episode filenames from an unproven localisation.")
+        return None
+    name = selection.value
+    presentation_source = selection.source.value
 
     template_path = script_dir / "profiles" / "TEMPLATE - Copy Me.json"
     if not template_path.exists():
@@ -4005,9 +3858,22 @@ def create_generated_profile(script_dir: Path, search_result: dict, library_name
         "cache_file": str(cache_path),
         "generated": True,
         "media_kind": "series",
-        "presentation_policy": "english-or-japanese-romaji",
-        "presentation_policy_version": 2,
+        "presentation_policy": "language-provenance",
+        "presentation_policy_version": 3,
         "presentation_name_source": presentation_source,
+        "presentation_preference": selection.preference,
+        "discovery_alias": library_name.strip(),
+    }
+    profile["series_identity"] = {
+        "provider": "thetvdb",
+        "provider_series_id": series_id,
+        "provider_name": provider_name,
+        "original_language": original,
+    }
+    profile["series_presentation"] = {
+        "name": chosen_library_name,
+        "source": presentation_source,
+        "preference": selection.preference,
         "discovery_alias": library_name.strip(),
     }
     profile["output"].pop("folder_name", None)
@@ -4102,12 +3968,7 @@ def _folder_series_search_guess(folder: Path) -> str:
 
 def _ensure_generated_series_presentation(profile: dict, token: Optional[str] = None,
                                           fallback_hint: str = "") -> Tuple[bool, Optional[str]]:
-    """Guarantee the Japanese-series library name is English or trusted romaji.
-
-    v0.6.2.6 only checked whether a title used Latin characters. That allowed a
-    Slovak title such as ``Útok na Titány`` to masquerade as romaji. Legacy
-    generated Japanese profiles without provenance are therefore revalidated.
-    """
+    """Resolve presentation from explicit policy without changing provider identity."""
     metadata = profile.get("metadata", {})
     if not bool(metadata.get("generated")):
         return True, token
@@ -4118,14 +3979,28 @@ def _ensure_generated_series_presentation(profile: dict, token: Optional[str] = 
         current = str(profile.get("library_name") or profile.get("show_name") or profile.get("profile_name") or "").strip()
         return _is_latin_presentation_text(current), token
 
+    pref = japanese_series_name_preference(profile)
+    hint = fallback_hint.strip() or str(metadata.get("discovery_alias") or "").strip()
     current = str(profile.get("library_name") or profile.get("show_name") or profile.get("profile_name") or "").strip()
     source = str(metadata.get("presentation_name_source") or "").strip()
     trusted_sources = {"tvdb:eng", "identity-hint", "tvdb:jpn-romaji", "provider:jpn-romaji"}
-    if source in trusted_sources and _is_latin_presentation_text(current):
+
+    # Romaji-first is an explicit user policy.  Only a trusted local/provider-JA
+    # source may satisfy it; arbitrary Latin aliases remain ineligible.
+    if pref is JapaneseNamePreference.ROMAJI_THEN_ENGLISH:
+        if hint and _is_latin_presentation_text(hint):
+            clean_hint = canonical_series_library_name(hint)
+            if current != clean_hint or source != "identity-hint" or str(metadata.get("presentation_preference") or "") != pref.value:
+                _persist_generated_series_presentation(profile, clean_hint, "identity-hint", hint, pref)
+            return True, token
+        if source in {"tvdb:jpn-romaji", "provider:jpn-romaji"} and _is_latin_presentation_text(current):
+            return True, token
+
+    # English-first (the backwards-compatible default), or English fallback when
+    # a romaji-first series has no trusted romaji evidence.
+    if pref is JapaneseNamePreference.ENGLISH_THEN_ROMAJI and source == "tvdb:eng" and _is_latin_presentation_text(current):
         return True, token
 
-    # Existing profiles created before v0.6.2.7 have no trustworthy language
-    # provenance. Try a language-specific English TVDB endpoint first.
     local_token = token
     if not local_token:
         try:
@@ -4136,15 +4011,13 @@ def _ensure_generated_series_presentation(profile: dict, token: Optional[str] = 
     if local_token and series_id:
         english = fetch_tvdb_series_presentation_title(local_token, int(series_id), "eng")
         if english:
-            _persist_generated_series_presentation(profile, english, "tvdb:eng", fallback_hint)
+            _persist_generated_series_presentation(profile, english, "tvdb:eng", hint, pref)
             return True, local_token
 
-    # If English cannot be retrieved, the path/filename identity that selected
-    # this series is trusted as the romaji fallback. We deliberately do not scan
-    # old untyped aliases because their language may be Slovak/French/etc.
-    ensure_latin_generated_profile_name(profile, fallback_hint=fallback_hint)
-    current = str(profile.get("library_name") or profile.get("show_name") or profile.get("profile_name") or "").strip()
-    source = str(profile.get("metadata", {}).get("presentation_name_source") or "").strip()
+    if hint and _is_latin_presentation_text(hint):
+        _persist_generated_series_presentation(profile, hint, "identity-hint", hint, pref)
+        return True, local_token
+
     if source in trusted_sources and _is_latin_presentation_text(current):
         return True, local_token
 
@@ -4274,7 +4147,7 @@ def resolve_assessment_profile(script_dir: Path, folder: Path) -> Optional[dict]
     # 2) Configured-profile aliases may be read from the selected subtree only.
     # Never recursively scan parent folders: that was the v0.6.2.4 sibling-
     # contamination bug (e.g. Attack on Titan incorrectly becoming Bleach).
-    if normalise_text(folder.name.strip()) in _GENERIC_SERIES_CONTEXT:
+    if _app_is_generic_series_context(folder.name.strip()):
         detected, confidence, ranking = None, 0.0, []
     else:
         detected, confidence, ranking = detect_profile_for_folder(script_dir, folder)
@@ -4354,7 +4227,7 @@ def resolve_remux_profile(script_dir: Path, folder: Path) -> Optional[dict]:
 
     # 2) Search configured aliases inside the selected subtree only. Generic
     # collection roots are never treated as a single series.
-    if normalise_text(folder.name.strip()) in _GENERIC_SERIES_CONTEXT:
+    if _app_is_generic_series_context(folder.name.strip()):
         detected, confidence, ranking = None, 0.0, []
     else:
         detected, confidence, ranking = detect_profile_for_folder(script_dir, folder)
@@ -5201,7 +5074,8 @@ def movie_collection_workflow(script_dir: Path, folder: Path, remux: bool) -> in
             def log(message: str) -> None:
                 print("  " + message)
 
-            if process_plan(mkvmerge, plan, profile, log, conflict_action=conflict):
+            assert_plan_destination_is_managed(plan, kurina_output_base(), conflict)
+            if process_plan(mkvmerge, plan, profile, log, output_root=kurina_output_base(), conflict_action=conflict):
                 successes += 1
         except Exception as exc:
             failed += 1
@@ -5388,19 +5262,6 @@ def select_folder_profile_and_output(script_dir: Path, purpose: str) -> Tuple[Op
 
     return profile, parent, output_root
 
-
-
-@dataclass
-class ExpectedEpisode:
-    season: int
-    episode: int
-    title: str
-    aired: str = ""
-    tvdb_id: Optional[int] = None
-
-    @property
-    def key(self) -> str:
-        return f"S{self.season:02d}E{self.episode:02d}"
 
 
 def reconcile_present_episode_release(pair: Tuple[int, int], expected: Dict[Tuple[int, int], ExpectedEpisode], future: Dict[Tuple[int, int], ExpectedEpisode]) -> Optional[ExpectedEpisode]:
@@ -5875,6 +5736,8 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
     if not profile:
         return 0
     profile = apply_media_policy(profile)
+    if media_kind(profile) == "series" and not require_valid_series_profile(profile):
+        return 0
     try:
         titles = load_titles(script_dir, profile)
         catalog_expected, catalog_future, cache_desc = expected_episode_catalog(script_dir, profile)
@@ -7582,6 +7445,17 @@ def repair_managed_output_naming(
     for row in repairs:
         source = Path(row["source"])
         destination = Path(row["destination"])
+        try:
+            assert_managed_mutation(MutationRequest(
+                kind=MutationKind.RENAME_MANAGED_OUTPUT, source=None, destination=destination,
+                managed_root=output_root, network_destination=False,
+            ))
+            if not path_is_inside(source, output_root):
+                raise SafetyViolation(f"Naming repair source is outside Kurina-managed output: {source}")
+        except SafetyViolation as exc:
+            failures.append(str(exc))
+            print(red(f"  ⚠ {exc}"))
+            continue
         ok, message = safe_rename_file(source, destination)
         if not ok:
             failures.append(message)
@@ -7829,6 +7703,7 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
                 if plan.copy_only:
                     ok = copy_compliant_plan(mkvmerge, plan, profile, log, output_root=output_root, manifest=manifest, conflict_action=action)
                 else:
+                    assert_plan_destination_is_managed(plan, output_root, action)
                     ok = process_plan(mkvmerge, plan, profile, log, output_root=output_root, manifest=manifest, conflict_action=action)
                 if ok:
                     success += 1
@@ -8989,6 +8864,8 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
     if not profile:
         return 0
     profile = apply_media_policy(profile)
+    if media_kind(profile) == "series" and not require_valid_series_profile(profile):
+        return 0
     try:
         titles = load_titles(script_dir, profile)
     except Exception as exc:
@@ -9127,6 +9004,7 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
                 if plan.copy_only:
                     ok = copy_compliant_plan(mkvmerge, plan, profile, log, output_root=output_root, manifest=manifest, conflict_action=action)
                 else:
+                    assert_plan_destination_is_managed(plan, output_root, action)
                     ok = process_plan(mkvmerge, plan, profile, log, output_root=output_root, manifest=manifest, conflict_action=action)
                 if ok:
                     success += 1
@@ -9512,9 +9390,12 @@ def settings_menu(script_dir: Path) -> int:
             print(f"Current: {settings.get('filename_pattern')}")
             print("Example default: Death Note s01e01 - Rebirth.mkv")
             print("Available placeholders: {show} {season:02d} {episode:02d} {absolute} {title}")
-            print("  1 — Use Kurina default")
-            print("  2 — Enter custom pattern")
-            print("  3 — Cancel")
+            preference = JapaneseNamePreference.parse(settings.get("japanese_series_name_preference"))
+            print(f"Japanese series titles: {preference.label}")
+            print("  1 — Use Kurina default filename pattern")
+            print("  2 — Enter custom filename pattern")
+            print("  3 — Japanese series title preference")
+            print("  4 — Cancel")
             raw = input("Choose: ").strip()
             if raw == "1":
                 settings["filename_pattern"] = DEFAULT_FILENAME_PATTERN
@@ -9529,6 +9410,21 @@ def settings_menu(script_dir: Path) -> int:
                     settings["filename_pattern"] = pattern
                     save_user_settings(settings)
                     print(green(f"✓ Saved. Example: {detail}"))
+            elif raw == "3":
+                print("\nJapanese series presentation")
+                print("This affects the library-facing series name only; TVDB identity is unchanged.")
+                print("  1 — English first, Romaji fallback")
+                print("  2 — Romaji first, English fallback")
+                print("  3 — Cancel")
+                pref_raw = input("Choose: ").strip()
+                if pref_raw == "1":
+                    settings["japanese_series_name_preference"] = JapaneseNamePreference.ENGLISH_THEN_ROMAJI.value
+                    save_user_settings(settings)
+                    print(green("✓ Japanese series naming: English → Romaji."))
+                elif pref_raw == "2":
+                    settings["japanese_series_name_preference"] = JapaneseNamePreference.ROMAJI_THEN_ENGLISH.value
+                    save_user_settings(settings)
+                    print(green("✓ Japanese series naming: Romaji → English."))
             continue
         if choice == "4":
             series_preferences_menu()
@@ -9546,42 +9442,9 @@ def settings_menu(script_dir: Path) -> int:
 
 
 def interactive_main() -> int:
-    print_banner()
-    script_dir = Path(__file__).resolve().parent
-    migration_messages = initialise_persistent_storage(script_dir)
-    if migration_messages:
-        print("\nPersistent data migration:")
-        for message in migration_messages:
-            print(f"  ✓ {message}")
-        print(f"  Kurina data home: {app_support_root()}")
-    while True:
-        print("\nMain menu:")
-        print("  1 — Remux      Clean newly downloaded/source media")
-        print("  2 — Assess     Check a library, season or selected media batch")
-        print("  3 — Reports    Processing and assessment history")
-        print("  4 — Settings   Metadata, output location and naming")
-        print("  5 — Exit")
-        choice = input("\nChoose: ").strip()
-        try:
-            if choice == "1":
-                media_workflow(script_dir)
-                continue
-            if choice == "2":
-                assess_existing_library(script_dir)
-                continue
-            if choice == "2":
-                reports_menu(script_dir)
-                continue
-            if choice == "4":
-                settings_menu(script_dir)
-                continue
-            if choice == "5" or not choice:
-                return 0
-            print("Invalid selection.")
-        except Exception as exc:
-            print(red(f"\n⚠ Kurina workflow error: {type(exc).__name__}: {exc}"))
-            print("The current operation stopped safely; source media was not intentionally overwritten.")
-
+    """Compatibility entry point; the canonical product UI lives in kurina.ui."""
+    from kurina.ui.cli import run
+    return run()
 
 
 # ---------- developer/test CLI ----------

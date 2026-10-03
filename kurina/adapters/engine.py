@@ -9,11 +9,11 @@ APP_ROOT = Path(__file__).resolve().parents[2]
 
 
 class EngineAdapter:
-    """Boundary around the validated v0.4 processing runtime.
+    """Strangler boundary around Kurina's validated compatibility runtime.
 
-    v0.5 deliberately isolates the proven MKVToolNix implementation behind this
-    adapter. New product/domain code should not call low-level runtime functions
-    directly outside this adapter until they are progressively extracted.
+    v0.7 keeps proven media-processing behaviour behind one adapter while domain
+    and application policy are extracted incrementally. New product code should
+    depend on this boundary rather than importing ``engine.runtime`` directly.
     """
 
     @property

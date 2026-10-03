@@ -1,6 +1,17 @@
 KURINA — VERSION HISTORY (formerly Media Automator)
 =================================
 
+v0.7.0 — Foundation
+- Begins the strangler refactor around the validated v0.6 compatibility engine; this is deliberately not a ground-up rewrite.
+- Introduces explicit domain models/contracts for provider identity, provenance-rich evidence, English/Romaji presentation, core media models and managed-mutation safety.
+- Path identity evidence is selected-path scoped and carries source/path/ancestor provenance; sibling media cannot participate by construction.
+- Generated profiles and SQLite schema v3 store provider identity separately from library presentation; v2 databases migrate additively.
+- Japanese series naming is an explicit English→Romaji or Romaji→English preference without changing TVDB identity.
+- Adds a pre-workflow profile contract gate and a managed-output mutation boundary.
+- Moves user settings ownership into storage, makes settings writes atomic/fail-closed on corruption, and consolidates Terminal interaction into one canonical UI.
+- Keeps the protected media-processing core hash-identical while progressively extracting surrounding policy.
+- Adds a documented foundation audit, architecture contracts and invariant-based regression coverage.
+
 v0.6.2.7 — English/Romaji Language Provenance
 - Fixes the v0.6.2.6 flaw that treated any Latin-script localisation as a valid romaji fallback; Slovak `Útok na Titány` can no longer be selected merely because it uses Latin characters.
 - Japanese-series presentation now requires explicit English provenance or a trusted Japanese-romaji identity hint from the selected path/filename evidence.

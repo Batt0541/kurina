@@ -1,4 +1,36 @@
-# Kurina v0.6.2.7 Test Plan
+# Kurina v0.7.0 Test Plan
+
+## Foundation / architecture gates
+
+1. Selected-path identity evidence is nearest-first, provenance-rich and cannot inspect sibling descendants.
+2. Domain and application modules do not import `kurina.engine.runtime`.
+3. Canonical CLI depends on `EngineAdapter`, not directly on the runtime.
+4. Public domain recovery exports remain backward compatible.
+5. Core media models (`Track`, `EpisodeIdentity`, `EpisodePlan`, `ExpectedEpisode`, `TitleDB`) are domain types and remain accessible through the compatibility runtime.
+6. Japanese-series presentation can deterministically choose English-first or Romaji-first while stable TVDB identity remains unchanged.
+7. Arbitrary Latin localisations cannot qualify as Japanese Romaji.
+8. A per-series naming decision can override the global preference without changing identity.
+9. Generated profiles persist explicit `series_identity` and `series_presentation` contracts.
+10. Contradictory provider IDs or unsafe Japanese presentation fail the profile contract before workflow mutation.
+11. Managed mutation guard blocks destinations outside Kurina Output, network destinations and source=destination operations.
+12. SQLite schema v2 migrates additively to v3 and preserves existing series/episode-order state.
+13. v3 stores provider/native identity separately from display/presentation fields.
+14. `runtime.interactive_main()` delegates to the canonical CLI; no second main menu exists.
+15. Protected `build_mkvmerge_command()`, `validate_output()` and `process_plan()` hashes remain unchanged from the validated baseline.
+16. All historical v0.5/v0.6 regression suites remain green.
+
+## Real-media acceptance
+
+1. **Attack on Titan path boundary:** `/Manga/Shingeki no Kyojin/Attack on Titans/Saison 1/S01E01.mkv` resolves TVDB 267440 with no Bleach sibling evidence.
+2. **English-first:** default presentation remains `Attack on Titan` for library stability.
+3. **Romaji-first:** Settings → File Naming → Japanese series title preference → Romaji first yields `Shingeki no Kyojin` while TVDB identity stays 267440.
+4. **Dragon Ball Z ambiguity:** duplicate-named audio candidates still display codec/channels/sample-rate/bit-depth/bitrate/UID/deep metadata.
+5. **Closed loop:** a normal episodic remux still requires post-remux assessment and final clean gate before `REMUX SUCCESSFUL`.
+6. **Recovery:** historical Samba-mangled/orphan files remain read-only in Recover.
+
+---
+
+# Historical regression gates
 
 ## v0.6.2.7 Latin-presentation gates
 

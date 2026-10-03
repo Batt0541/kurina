@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Compatibility entry point for Kurina v0.6.2.7.
+"""Compatibility entry point for Kurina v0.7.0.
 
-The product now starts through the modular kurina package. This file remains so
-older shortcuts/scripts do not break during the architecture transition.
+The canonical product starts through the modular ``kurina`` package. This file
+remains so older shortcuts/scripts continue to work during the strangler refactor.
 """
 from kurina.ui import run
 

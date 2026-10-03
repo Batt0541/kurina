@@ -1,4 +1,44 @@
-# Kurina v0.6.2.7 — General Media Intelligence Architecture
+# Kurina v0.7.0 — Foundation Architecture
+
+v0.7.0 begins a strangler refactor around the validated v0.6 compatibility engine. The architectural rule is **dependencies point inward**: pure domain concepts do not know about Terminal, TheTVDB HTTP, MKVToolNix, Finder tags or SQLite; application policy consumes domain concepts; adapters/storage/UI provide effects around those policies.
+
+```text
+                         DOMAIN
+       identity · presentation · media · safety · text
+                            ↑
+                            │
+                       APPLICATION
+            series evidence · profile contracts
+                            ↑
+             ┌──────────────┼──────────────┐
+             │              │              │
+          ADAPTERS        STORAGE          UI
+             │              │              │
+             └──── compatibility engine ───┘
+                       (strangler boundary)
+```
+
+The compatibility engine remains because its media behaviour is extensively regression-tested. New policy is extracted from it rather than rewritten wholesale. `EngineAdapter` is the explicit boundary for the remaining legacy runtime.
+
+## Foundation contracts
+
+**Identity is not presentation.** Stable provider identity (for example TVDB 267440) remains unchanged when the user selects `Attack on Titan` versus `Shingeki no Kyojin`. Generated profiles persist explicit `series_identity` and `series_presentation` objects, and SQLite schema v3 stores provider identity fields separately from display/presentation fields.
+
+**Evidence has provenance and scope.** `SeriesIdentityHint` records evidence kind, source/path and ancestor distance. Path evidence is collected from the selected path only; sibling media cannot become evidence.
+
+**Presentation is policy.** Japanese series use an explicit English-first or Romaji-first preference. Romaji requires trusted Japanese provenance; arbitrary Latin localisations are not accepted.
+
+**Mutation is gated.** Automatic mutations must remain inside local Kurina-managed output. Network destinations, path escapes and source=destination mutations fail closed before the protected processing core executes.
+
+**One UI owns interaction.** `kurina/ui/cli.py` is the canonical Terminal interface; compatibility `runtime.interactive_main()` delegates to it. Domain/application code contains no `input()` or `print()` calls.
+
+**Validated media processing is frozen while extracted.** The protected `build_mkvmerge_command()`, `validate_output()` and `process_plan()` functions remain hash-identical.
+
+See `FOUNDATION AUDIT v0.7.0.md` for the audit findings, invariants, state ownership and migration plan.
+
+---
+
+# Historical architecture evolution (v0.6.x and earlier)
 
 ## Latin presentation boundary (v0.6.2.7)
 

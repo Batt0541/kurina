@@ -1,0 +1,22 @@
+KURINA v0.7.0 — VALIDATION RECORD
+=================================
+
+Automated tests:
+Ran 136 tests
+OK
+
+11 bundled profile JSON files parsed successfully
+RUN_KURINA.command shell syntax: OK
+
+Protected processing core SHA-256 comparison against v0.6.2.7:
+build_mkvmerge_command: c0ae67ead0069e6a8fd617fd01f4cba7316333a60b4a7f376f9df17bb61999e0  identical=True
+validate_output: 91bc8abe8b18cdbe97ed26e7247b170bab0524a63eccc6f3a529037aa4384ce7  identical=True
+process_plan: cbbb1f43f475ec4378b09f0b7fc9f3658e4f4642a1bbe3fc2fa5697a6bce799c  identical=True
+
+Architecture gates:
+Domain/application runtime dependencies: none
+Domain/application direct print/input: none
+Canonical CLI direct runtime import: none
+
+Smoke launch:
+The canonical `python -m kurina` entry point launched v0.7.0 successfully under an isolated HOME, displayed the canonical main menu, and exited cleanly through option 6.
