@@ -1,6 +1,6 @@
-# Kurina v0.6.2.6 — General Media Intelligence Architecture
+# Kurina v0.6.2.7 — General Media Intelligence Architecture
 
-## Latin presentation boundary (v0.6.2.6)
+## Latin presentation boundary (v0.6.2.7)
 
 Series / episode identity and library presentation are separate contracts. A TheTVDB canonical identity may legitimately be native-script (for example `進撃の巨人`) while the user's canonical library naming must remain English or Latin-script Japanese romaji. Kurina therefore resolves identity first, then derives presentation independently.
 
@@ -146,3 +146,7 @@ Stable episode identity and selected TVDB order still determine SxxEyy. Season n
 
 ## Additive managed-output invariant (v0.5.4.1)
 A partial Remux batch is additive at season scope. The replacement unit is one canonical episode file, never a season directory. Once a managed season container exists, later batches reuse it. An existing canonical path may only be replaced when the episode identity is compatible; a different absolute identity is a blocker. Kurina also verifies that untargeted managed siblings remain present during processing.
+
+## Presentation language provenance (v0.6.2.7)
+
+Latin script is not equivalent to romaji. For Japanese series, presentation identity is accepted only when its provenance is known: explicit English, a trusted local identity hint used to resolve the series, or Japanese-tagged Latin/romaji metadata. Generated profiles persist this provenance so future runs can distinguish a trusted title from an arbitrary localisation.

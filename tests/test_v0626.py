@@ -53,9 +53,13 @@ class KurinaV0626LatinPresentationTests(unittest.TestCase):
         result = {
             "_series_id": 267440,
             "name": "進撃の巨人",
+            "primary_language": "jpn",
             "aliases": ["Shingeki no Kyojin"],
         }
-        self.assertEqual(runtime.preferred_series_presentation_name(result), "Shingeki no Kyojin")
+        self.assertEqual(
+            runtime.preferred_series_presentation_name(result, fallback_hint="Shingeki no Kyojin"),
+            "Shingeki no Kyojin",
+        )
 
     def test_numeric_latin_safe_series_title_is_preserved(self):
         from kurina.engine import runtime
@@ -69,6 +73,7 @@ class KurinaV0626LatinPresentationTests(unittest.TestCase):
             "_series_id": 267440,
             "name": "進撃の巨人",
             "name_translated": "Attack on Titan",
+            "translations": {"eng": "Attack on Titan", "jpn": "進撃の巨人"},
             "aliases": ["Shingeki no Kyojin"],
             "primary_language": "jpn",
         }
@@ -99,7 +104,7 @@ class KurinaV0626LatinPresentationTests(unittest.TestCase):
         })
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         profile = runtime.load_profile(path)
-        runtime.ensure_latin_generated_profile_name(profile)
+        runtime.ensure_latin_generated_profile_name(profile, fallback_hint="Shingeki no Kyojin")
         self.assertEqual(profile["library_name"], "Shingeki no Kyojin")
         self.assertEqual(profile["show_name"], "Shingeki no Kyojin")
         persisted = json.loads(path.read_text(encoding="utf-8"))

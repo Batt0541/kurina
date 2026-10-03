@@ -1,6 +1,15 @@
 KURINA — VERSION HISTORY (formerly Media Automator)
 =================================
 
+v0.6.2.7 — English/Romaji Language Provenance
+- Fixes the v0.6.2.6 flaw that treated any Latin-script localisation as a valid romaji fallback; Slovak `Útok na Titány` can no longer be selected merely because it uses Latin characters.
+- Japanese-series presentation now requires explicit English provenance or a trusted Japanese-romaji identity hint from the selected path/filename evidence.
+- Explicitly mismatched TVDB translation locales are rejected, while language-specific English endpoints remain trusted when they omit a redundant language field.
+- Legacy v0.6.2.6 generated profiles are revalidated and can self-heal to `Attack on Titan` or `Shingeki no Kyojin`.
+- Episode translation fallback also rejects unrelated Latin localisations.
+- Presentation provenance is persisted on generated profiles for future validation.
+- 108 automated tests passing.
+
 v0.6.2.6 — Latin Presentation Boundary
 - Separates TVDB provider identity from library-facing presentation for episodic series.
 - English series names are preferred; Latin-script/romaji aliases are accepted when English is unavailable.

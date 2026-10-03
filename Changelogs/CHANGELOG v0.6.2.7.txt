@@ -1,0 +1,23 @@
+KURINA v0.6.2.7 — ENGLISH / ROMAJI LANGUAGE PROVENANCE
+========================================================
+
+ROOT CAUSE
+----------
+v0.6.2.6 correctly blocked Japanese script from library-facing names, but its fallback test was only “is this Latin script?”. That made unrelated Latin-alphabet localisations indistinguishable from romaji. Attack on Titan exposed this when the Slovak title `Útok na Titány` was accepted as a safe fallback.
+
+FIX
+---
+- Japanese series now use a language-aware presentation contract: explicit English → trusted local identity hint/romaji → Japanese-tagged Latin title.
+- Arbitrary Latin translations are rejected as romaji.
+- Language-specific TVDB endpoint payloads are checked for locale mismatches.
+- Legacy generated profiles without presentation provenance are revalidated.
+- Episode fallback uses the same strict English/Japanese-romaji rule.
+- Generated profiles persist presentation provenance.
+
+SAFETY
+------
+No remux, validation, track-selection, SMB naming, source immutability, recovery or closed-loop success logic was intentionally changed.
+
+TESTS
+-----
+108 automated tests passing.

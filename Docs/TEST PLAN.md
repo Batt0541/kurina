@@ -1,6 +1,6 @@
-# Kurina v0.6.2.6 Test Plan
+# Kurina v0.6.2.7 Test Plan
 
-## v0.6.2.6 Latin-presentation gates
+## v0.6.2.7 Latin-presentation gates
 
 1. A TVDB result whose native name is `進撃の巨人` but English translation is `Attack on Titan` uses `Attack on Titan` for library/output presentation.
 2. If English is absent, a Latin/romaji alias such as `Shingeki no Kyojin` is accepted.
@@ -171,3 +171,12 @@
 - Season 2 + Downloads with generic filenames yields no folder identity and prompts.
 - Sugar (2024)/Season 2 falls back to the Sugar parent when filenames are generic.
 - Unique exact TVDB title/year result auto-resolves.
+
+## v0.6.2.7 language-provenance regression
+
+- A Slovak Latin title (`Útok na Titány`) must not qualify as Japanese romaji.
+- `Shingeki no Kyojin` from trusted path identity remains an allowed romaji fallback.
+- Explicit English (`Attack on Titan`) wins when available.
+- A language-specific English endpoint that declares `slk` is rejected.
+- Legacy v0.6.2.6 profiles with an unproven Latin title are repaired.
+- Episode fallback ignores Slovak/French/etc. Latin translations when English is absent.

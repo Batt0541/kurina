@@ -8,10 +8,21 @@ SERIES IDENTITY EVIDENCE (v0.6.2.1)
 - Unique exact TheTVDB title + year matches can resolve automatically.
 - If still unresolved, Kurina prompts for the series name rather than guessing from unrelated profiles.
 
-KURINA v0.6.2.6 — LATIN PRESENTATION BOUNDARY TEST BUILD
-==================================================
+KURINA v0.6.2.7 — ENGLISH / ROMAJI LANGUAGE PROVENANCE TEST BUILD
+=============================================================
 
 Kurina is a macOS-first local media-library intelligence, quality and normalisation system.
+
+WHAT CHANGED IN v0.6.2.7
+------------------------
+• Fixed the v0.6.2.6 Attack on Titan follow-up bug where any Latin-script localisation could be mistaken for Japanese romaji. This is what allowed the Slovak title `Útok na Titány` to become the library name.
+• Japanese-series presentation is now language-aware, not merely script-aware: explicit English first, then the trusted folder/filename identity that resolved the series (for example `Shingeki no Kyojin`), then Japanese-tagged Latin/romaji metadata.
+• Untagged or differently tagged Latin translations such as Slovak/French/Spanish are never accepted as romaji just because they use the Latin alphabet.
+• Language-specific TheTVDB translation responses are validated when they expose a language tag; a mismatched locale is rejected.
+• Legacy generated Japanese profiles from v0.6.2.6 are revalidated. `Útok na Titány` can be promoted to explicit English (`Attack on Titan`) or repaired to the trusted path identity (`Shingeki no Kyojin`) if English is unavailable.
+• The same strict language provenance now protects episode-title fallback: non-English Latin localisations cannot silently replace Japanese titles.
+• New generated profiles persist presentation provenance (`tvdb:eng`, `identity-hint`, etc.) so Kurina knows why a library title is trusted on future runs.
+• 108 automated tests passing.
 
 WHAT CHANGED IN v0.6.2.6
 ------------------------
