@@ -2,6 +2,16 @@ KURINA — VERSION HISTORY (formerly Media Automator)
 =================================
 
 
+v0.7.1.1 — Decision Refresh Integration Fix
+- Fixes the v0.7.1 integration gap where helper-level features passed tests but could remain unreachable in real persistent workflows.
+- Japanese-series title choice now uses the current selected path, so an older Attack on Titan profile can still offer `Shingeki no Kyojin` even if that alias was never persisted.
+- Near-duplicate English folder spellings are suppressed so meaningful local alternate titles are surfaced.
+- Series Preferences now lists every registered series, including series with no saved user decisions.
+- Adds per-series “Reconfirm track/source choices on next Remux”.
+- First-episode baseline reset is detected directly from S01E01 / absolute Episode 1 source filenames before initial track ranking.
+- Baseline mode explicitly reports when no competing semantic-role candidates exist, removing silent/no-op ambiguity.
+- 149 automated tests passing; protected remux command builder, output validator and atomic processor remain unchanged.
+
 v0.7.1 — Decision Refresh
 - Japanese anime naming can now ask once per series when both trusted English and Romaji/local-identity names are available; the exact user choice is remembered independently from provider identity.
 - Default Japanese title behaviour for new installs is now “ask once per series”; Return uses the configured English→Romaji fallback. Automatic English-first and Romaji-first modes remain available.

@@ -1,18 +1,18 @@
-KURINA v0.7.1 — DECISION REFRESH TEST BUILD
+KURINA v0.7.1.1 — DECISION REFRESH INTEGRATION FIX
 ============================================
 
 Kurina is a macOS-first local media-library intelligence, quality and normalisation system.
 
-WHY v0.7.1
-----------
+WHY v0.7.1.1
+------------
 v0.7.0 established Kurina's new foundation: identity, evidence, presentation, policy and safety are explicit concepts rather than incidental strings and side effects. Real-media testing then exposed two decisions that still behaved too implicitly: Japanese series presentation defaulted without a one-time per-series choice, and historical track-source preferences could survive even when the user intentionally restarted a series from episode 1 to establish a new baseline.
 
-v0.7.1 turns those into explicit, durable user decisions while keeping factual media classification automatic.
+v0.7.1.1 fixes the real workflow integration so those explicit decisions are actually reachable with persistent profiles and first-episode remuxes.
 
 WHAT CHANGED
 ------------
-• JAPANESE SERIES NAME — ASK ONCE
-  When Kurina has both a trusted English title and a trusted Romaji/local identity for a Japanese series, the default behaviour is now to ask once and remember the exact library-facing choice.
+• JAPANESE SERIES NAME — ASK ONCE (REAL PATH INTEGRATION)
+  Kurina now derives the alternate title from the current selected path as well as saved profile aliases, so older generated profiles cannot silently suppress the one-time choice.
 
   Example:
       TVDB identity: 267440 / 進撃の巨人
@@ -22,7 +22,7 @@ WHAT CHANGED
   The selected presentation never changes the provider identity.
 
 • SERIES BASELINE — RECONFIRM TRACK SOURCES
-  If a Remux batch includes S01E01 or absolute episode 1, Kurina treats it as a fresh editorial baseline. Previously remembered audio/subtitle source choices are not silently reused when multiple viable candidates exist, and a profile ranking alone cannot suppress the choice.
+  If a Remux batch includes S01E01 or absolute episode 1, Kurina detects that directly from source filenames before the first track plan is built. Remembered/ranked editorial choices are disabled from the start of planning.
 
   Choose once at the baseline; Kurina applies the source consistently where it can and remembers it for later episodes/runs.
 
@@ -30,7 +30,7 @@ WHAT CHANGED
   Explicit subtitle-source decisions are remembered by semantic role/source family rather than file-local track ID. This allows a choice such as ADN vs lost108 to carry across episodes even when track numbers differ.
 
 • SERIES PREFERENCES
-  Settings → Series Preferences can now show/forget exact library-name choices plus remembered audio and subtitle source families.
+  Settings → Series Preferences now lists every registered series, including Bleach even when it has no saved decisions yet. You can request “Reconfirm track/source choices on next Remux” explicitly.
 
 IMPORTANT: FACTS ARE NOT PREFERENCES
 ------------------------------------
@@ -40,18 +40,18 @@ The baseline reset only forces a fresh decision when multiple VIABLE candidates 
 
 BLEACH NOTE
 -----------
-The supplied Bleach reports show Kurina inferring `Français (ADN)` as signs/forced and `Français (lost108)` as full dialogue from subtitle-event density. The bundled Bleach profile also contains an older ranking hint favouring `lost108 + modif`. v0.7.1 keeps heuristics as fallback evidence but makes an explicit user choice stronger: restarting from episode 1 forces review of genuinely competing candidates, and the new decision is then persisted.
+The supplied Bleach reports show Kurina inferring `Français (ADN)` as signs/forced and `Français (lost108)` as full dialogue from subtitle-event density. The bundled Bleach profile also contains an older ranking hint favouring `lost108 + modif`. v0.7.1.1 keeps heuristics as fallback evidence but ensures the restart signal is detected before those rankings are allowed to influence planning.
 
 FOUNDATION STATUS
 -----------------
-v0.7.1 continues the v0.7 strangler refactor. `kurina/engine/runtime.py` remains a compatibility engine so validated real-media behaviour is not rewritten wholesale. New foundation contracts remain outside the monolith and the protected media-processing core is unchanged.
+v0.7.1.1 continues the v0.7 strangler refactor. `kurina/engine/runtime.py` remains a compatibility engine so validated real-media behaviour is not rewritten wholesale. New foundation contracts remain outside the monolith and the protected media-processing core is unchanged.
 
 See:
   Docs/FOUNDATION AUDIT v0.7.0.md
   Docs/ARCHITECTURE.md
   Docs/TEST PLAN.md
-  Docs/VALIDATION v0.7.1.txt
-  Changelogs/CHANGELOG v0.7.1.txt
+  Docs/VALIDATION v0.7.1.1.txt
+  Changelogs/CHANGELOG v0.7.1.1.txt
 
 SAFETY INVARIANTS
 -----------------
@@ -75,7 +75,7 @@ RECOMMENDED ACCEPTANCE TESTS
 
 TEST STATUS
 -----------
-144 automated tests pass. The protected processing-core hashes remain identical to v0.7.0.
+149 automated tests pass. The protected processing core remains identical to v0.7.1.
 
 ===============================================================================
 HISTORICAL RELEASE NOTES (v0.6.x and earlier)

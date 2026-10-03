@@ -1,0 +1,24 @@
+KURINA v0.7.1.1 — VALIDATION
+============================
+
+Automated regression suite: 149 tests — PASS
+Python compilation: PASS
+Bundled profile JSON parse: PASS
+RUN_KURINA.command shell syntax: PASS
+
+Protected processing core compared to v0.7.1:
+- build_mkvmerge_command: IDENTICAL
+  c0ae67ead0069e6a8fd617fd01f4cba7316333a60b4a7f376f9df17bb61999e0
+- validate_output: IDENTICAL
+  91bc8abe8b18cdbe97ed26e7247b170bab0524a63eccc6f3a529037aa4384ce7
+- process_plan: IDENTICAL
+  cbbb1f43f475ec4378b09f0b7fc9f3658e4f4642a1bbe3fc2fa5697a6bce799c
+
+New integration regressions include:
+- Shingeki no Kyojin is offered from the current selected path even when a legacy generated profile never persisted that alias.
+- Bleach absolute Episode 1 is detected as a baseline-reset signal directly from its source filename.
+- Canonical S01E01 is independently detected as a baseline-reset signal.
+- Track/source re-confirmation can be requested for a registered series with no previous decisions.
+- Settings → Series Preferences lists registered series even with no saved editorial preferences.
+
+No source/NAS mutation policy changed.

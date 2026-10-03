@@ -1,0 +1,25 @@
+KURINA v0.7.1.1 — DECISION REFRESH INTEGRATION FIX
+==================================================
+
+WHY THIS HOTFIX EXISTS
+----------------------
+v0.7.1 added the right decision concepts but its tests covered helpers rather than the real end-to-end paths. Two features could therefore appear to exist while remaining unreachable with real persistent profiles:
+
+1. Japanese library-name prompting depended on an alternate title already being persisted as a generated-profile alias. Older Attack on Titan profiles did not necessarily contain `Shingeki no Kyojin`, so the prompt could silently disappear.
+2. Series Preferences listed only series that already had a saved user decision. Bleach therefore could not be selected to request a decision refresh when it had no saved decision yet.
+3. The S01E01 baseline reset depended only on completed EpisodePlan identity. The reset is now also detected directly from source filenames before any historical ranking is allowed to influence track planning.
+
+CHANGES
+-------
+- Japanese-series presentation now derives the local alternate from the current selected path, not only from persisted aliases.
+- Near-duplicate English spellings are suppressed (`Attack on Titans` vs `Attack on Titan`) so a meaningful alternate such as `Shingeki no Kyojin` is offered.
+- The exact chosen library title remains a user decision; TVDB identity never changes.
+- Every registered series now appears under Settings → Series Preferences, including series with no saved preferences.
+- A per-series “Reconfirm track/source choices on next Remux” action is available.
+- Remux detects a first-episode restart from source filenames before the initial track plan is built (S01E01 or absolute Episode 1).
+- During a baseline/explicit refresh, ranked/profile preferences are disabled from the first planning pass rather than being applied and then rebuilt later.
+- Kurina explicitly reports when a baseline review found no genuinely competing candidates, so silence can no longer be mistaken for a failed reset.
+
+SAFETY
+------
+No source-media mutation policy changed. The protected mkvmerge command, output validation and processing functions remain unchanged.
