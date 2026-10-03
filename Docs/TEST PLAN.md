@@ -1,4 +1,17 @@
-# Kurina v0.6.2.5 Test Plan
+# Kurina v0.6.2.6 Test Plan
+
+## v0.6.2.6 Latin-presentation gates
+
+1. A TVDB result whose native name is `進撃の巨人` but English translation is `Attack on Titan` uses `Attack on Titan` for library/output presentation.
+2. If English is absent, a Latin/romaji alias such as `Shingeki no Kyojin` is accepted.
+3. Native-script provider identity remains available internally and does not overwrite `library_name` / `show_name`.
+4. Japanese/original-script episode names are resolved by stable TVDB episode ID through the English translation endpoint and propagated across all episode orders.
+5. Embedded English translation metadata avoids unnecessary network lookups.
+6. Older generated profiles with Japanese library titles are healed from known Latin aliases.
+7. Cached non-Latin episode titles are detected and refreshed automatically.
+8. If no English/Latin title exists, metadata refresh fails closed rather than emitting non-Latin filenames.
+9. Numeric series titles such as `1883` remain valid Latin-safe presentation values.
+10. All v0.6.2.5 path-boundary and earlier safety regressions remain green.
 
 ## v0.6.2.5 series-identity path-boundary gates
 

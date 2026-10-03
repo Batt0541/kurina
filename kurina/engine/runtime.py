@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kurina v0.6.2.5
+"""Kurina v0.6.2.6
 
 Conservative MKV normaliser for macOS + MKVToolNix.
 
@@ -54,7 +54,7 @@ from kurina.domain.recovery import (
 )
 
 APP_NAME = "Kurina"
-APP_VERSION = "0.6.2.5"
+APP_VERSION = "0.6.2.6"
 LEGACY_APP_NAME = "Media Automator"
 
 MKVMERGE_CANDIDATES = [
@@ -861,6 +861,138 @@ def profile_for_series_identity_hint(script_dir: Path, hint: SeriesIdentityHint)
     return matches[0] if len(matches) == 1 else None
 
 
+def _is_latin_presentation_text(value: str) -> bool:
+    """Return True when human-facing text contains only Latin alphabetic script."""
+    text = unicodedata.normalize("NFC", str(value or "")).strip()
+    if not text:
+        return False
+    has_content = any(ch.isalnum() for ch in text)
+    for ch in text:
+        if not ch.isalpha():
+            continue
+        try:
+            name = unicodedata.name(ch)
+        except ValueError:
+            return False
+        if "LATIN" not in name:
+            return False
+    return has_content
+
+
+def _translation_named_values(value: Any, preferred_language: str = "eng") -> List[str]:
+    """Extract names from the TVDB translation shapes, preferring English."""
+    preferred = {preferred_language.casefold(), "en", "eng", "english"}
+    ranked: List[Tuple[int, str]] = []
+
+    def add(candidate: Any, language: str = "", rank: int = 5) -> None:
+        if isinstance(candidate, dict):
+            candidate = (candidate.get("name") or candidate.get("nameTranslated")
+                         or candidate.get("name_translated") or candidate.get("title"))
+        text = str(candidate or "").strip()
+        if not text:
+            return
+        lang = str(language or "").strip().casefold()
+        ranked.append((0 if lang in preferred else rank, text))
+
+    if isinstance(value, dict):
+        lang = value.get("language") or value.get("lang") or value.get("languageCode") or value.get("iso639_3") or ""
+        direct = value.get("name") or value.get("nameTranslated") or value.get("name_translated") or value.get("title")
+        if direct:
+            add(direct, str(lang), 3)
+        for key, item in value.items():
+            if key in {"language", "lang", "languageCode", "iso639_3", "name", "nameTranslated", "name_translated", "title"}:
+                continue
+            add(item, str(key), 4)
+    elif isinstance(value, list):
+        for item in value:
+            if isinstance(item, dict):
+                lang = item.get("language") or item.get("lang") or item.get("languageCode") or item.get("iso639_3") or ""
+                add(item, str(lang), 3)
+            elif item:
+                add(item, "", 6)
+    elif value:
+        add(value, "", 6)
+
+    result: List[str] = []
+    seen = set()
+    for _rank, text in sorted(ranked, key=lambda row: row[0]):
+        key = unicodedata.normalize("NFC", text).casefold()
+        if key not in seen:
+            seen.add(key)
+            result.append(text)
+    return result
+
+
+def preferred_series_presentation_name(search_result: dict, fallback_hint: str = "") -> str:
+    """Choose English first, otherwise a Latin/romaji series title."""
+    candidates: List[str] = []
+    for key in ("name_translated", "nameTranslated", "english_name", "englishName"):
+        value = str(search_result.get(key) or "").strip()
+        if value:
+            candidates.append(value)
+    candidates.extend(_translation_named_values(search_result.get("translations"), "eng"))
+    for key in ("name", "title"):
+        value = str(search_result.get(key) or "").strip()
+        if value:
+            candidates.append(value)
+    candidates.extend(str(x).strip() for x in search_result.get("aliases", []) if str(x).strip())
+    if fallback_hint.strip():
+        candidates.append(fallback_hint.strip())
+    seen = set()
+    for candidate in candidates:
+        key = unicodedata.normalize("NFC", candidate).casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        if _is_latin_presentation_text(candidate):
+            return canonical_series_library_name(candidate)
+    return ""
+
+
+def ensure_latin_generated_profile_name(profile: dict) -> dict:
+    """Heal an older generated profile whose library-facing title is native script."""
+    if not bool(profile.get("metadata", {}).get("generated")):
+        return profile
+    current = str(profile.get("library_name") or profile.get("show_name") or profile.get("profile_name") or "").strip()
+    if _is_latin_presentation_text(current):
+        return profile
+    candidates: List[str] = []
+    candidates.extend(str(x) for x in profile.get("detection_aliases", []) if str(x).strip())
+    candidates.extend(str(x) for x in profile.get("episode_detection", {}).get("show_tokens", []) if str(x).strip())
+    candidates.extend(str(profile.get(k) or "") for k in ("show_name", "profile_name"))
+    replacement = next((canonical_series_library_name(x) for x in candidates if _is_latin_presentation_text(x)), "")
+    if not replacement:
+        return profile
+    output = dict(profile.get("output", {}))
+    output.pop("folder_name", None)
+    output["location"] = "central"
+    return _persist_profile_updates(profile, {"library_name": replacement, "show_name": replacement, "output": output})
+
+
+def fetch_tvdb_series_presentation_title(token: str, series_id: int, language: str = "eng") -> str:
+    """Fetch the provider's preferred English series title for library presentation."""
+    languages = (language, "en") if language != "en" else (language,)
+    for lang in languages:
+        try:
+            response = tvdb_http(f"/series/{int(series_id)}/translations/{urllib.parse.quote(lang, safe='')}", token=token)
+        except Exception:
+            continue
+        data = response.get("data", response) if isinstance(response, dict) else response
+        candidates: List[str] = []
+        if isinstance(data, dict):
+            for key in ("name", "nameTranslated", "name_translated", "title"):
+                value = str(data.get(key) or "").strip()
+                if value:
+                    candidates.append(value)
+            candidates.extend(_translation_named_values(data.get("translations"), language))
+        else:
+            candidates.extend(_translation_named_values(data, language))
+        for candidate in candidates:
+            if _is_latin_presentation_text(candidate):
+                return canonical_series_library_name(candidate)
+    return ""
+
+
 def _tvdb_series_result_year(item: dict) -> str:
     raw = str(item.get("year") or item.get("first_air_time") or item.get("firstAired") or "")
     m = re.search(r"(?:19|20)\d{2}", raw)
@@ -869,10 +1001,11 @@ def _tvdb_series_result_year(item: dict) -> str:
 
 def _tvdb_series_result_titles(item: dict) -> List[str]:
     values = [str(item.get("name") or ""), str(item.get("title") or "")]
+    for key in ("name_translated", "nameTranslated"):
+        if str(item.get(key) or "").strip():
+            values.append(str(item.get(key)))
     values.extend(str(x) for x in item.get("aliases", []) if str(x).strip())
-    translations = item.get("translations")
-    if isinstance(translations, dict):
-        values.extend(str(x) for x in translations.values() if str(x).strip())
+    values.extend(_translation_named_values(item.get("translations"), "eng"))
     return [v for v in values if v.strip()]
 
 
@@ -946,7 +1079,7 @@ def resolve_series_from_folder_path_context(
         # Folder aliases are discovery evidence. Use the provider's canonical show
         # name for a newly generated library profile rather than a season/release
         # folder spelling or localised alias. All provider aliases are persisted.
-        profile = create_generated_profile(script_dir, selected)
+        profile = create_generated_profile(script_dir, selected, library_name=hint.title)
         if profile is None:
             return None, hints
         try:
@@ -3119,6 +3252,100 @@ def display_path_from_script(script_dir: Path, path: Path) -> str:
         return str(path)
 
 
+def _episode_translation_title(payload: Any, language: str = "eng") -> str:
+    data = payload.get("data", payload) if isinstance(payload, dict) else payload
+    candidates: List[str] = []
+    if isinstance(data, dict):
+        for key in ("name", "nameTranslated", "name_translated", "title"):
+            value = str(data.get(key) or "").strip()
+            if value:
+                candidates.append(value)
+        candidates.extend(_translation_named_values(data.get("translations"), language))
+        candidates.extend(_translation_named_values(data.get("nameTranslations"), language))
+    else:
+        candidates.extend(_translation_named_values(data, language))
+    return next((x for x in candidates if _is_latin_presentation_text(x)), "")
+
+
+def fetch_tvdb_episode_presentation_title(token: str, episode_id: int, language: str = "eng") -> str:
+    """Fetch a Latin/English title while retaining the episode's stable TVDB identity."""
+    languages = (language, "en") if language != "en" else (language,)
+    for lang in languages:
+        try:
+            response = tvdb_http(f"/episodes/{int(episode_id)}/translations/{urllib.parse.quote(lang, safe='')}", token=token)
+        except Exception:
+            continue
+        title = _episode_translation_title(response, language)
+        if title:
+            return title
+    return ""
+
+
+def enforce_latin_episode_presentation_titles(token: str, orders: Dict[str, List[dict]], language: str = "eng") -> None:
+    """Resolve original-script TVDB episode names to English/Latin presentation titles."""
+    rows_by_id: Dict[int, List[dict]] = {}
+    official_rows = orders.get("official", []) if isinstance(orders.get("official", []), list) else []
+    official_ids = {id(row) for row in official_rows if isinstance(row, dict)}
+    for rows in orders.values():
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            try:
+                eid = int(_episode_field(row, "id"))
+            except (TypeError, ValueError):
+                continue
+            rows_by_id.setdefault(eid, []).append(row)
+
+    unresolved: List[Tuple[int, str]] = []
+    for eid, rows in rows_by_id.items():
+        ordered_rows = sorted(rows, key=lambda row: 0 if id(row) in official_ids else 1)
+        title = ""
+        for row in ordered_rows:
+            current = str(_episode_field(row, "name", default="") or "").strip()
+            if _is_latin_presentation_text(current):
+                title = current
+                break
+            for field in ("translations", "nameTranslations"):
+                for candidate in _translation_named_values(row.get(field), language):
+                    if _is_latin_presentation_text(candidate):
+                        title = candidate
+                        break
+                if title:
+                    break
+            if title:
+                break
+        if not title:
+            title = fetch_tvdb_episode_presentation_title(token, eid, language)
+        if not title:
+            original = str(_episode_field(ordered_rows[0], "name", default="") or "").strip() if ordered_rows else ""
+            unresolved.append((eid, original))
+            continue
+        for row in rows:
+            row["name"] = title
+
+    if unresolved:
+        examples = ", ".join(f"TVDB {eid}: {title or '(untitled)'}" for eid, title in unresolved[:5])
+        more = f" (+{len(unresolved)-5} more)" if len(unresolved) > 5 else ""
+        raise RuntimeError(
+            "TheTVDB did not provide an English or Latin-script/romaji presentation title for "
+            f"{len(unresolved)} episode(s): {examples}{more}. Kurina stopped rather than write non-Latin filenames."
+        )
+
+
+def _order_rows_need_latin_refresh(rows: Any) -> bool:
+    if not isinstance(rows, list):
+        return False
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        title = str(_episode_field(row, "name", default="") or "").strip()
+        if title and not _is_latin_presentation_text(title):
+            return True
+    return False
+
+
 def update_profile_metadata(script_dir: Path, profile: dict, token: str) -> Path:
     cfg = profile.get("metadata", {})
     if str(cfg.get("provider") or "").lower() != "thetvdb":
@@ -3132,6 +3359,15 @@ def update_profile_metadata(script_dir: Path, profile: dict, token: str) -> Path
     except Exception:
         series_response = tvdb_http(f"/series/{series_id}", token=token)
     series = series_response.get("data", {}) if isinstance(series_response.get("data"), dict) else {}
+    if bool(profile.get("metadata", {}).get("generated")):
+        english_series_name = fetch_tvdb_series_presentation_title(token, series_id, language)
+        if english_series_name:
+            output = dict(profile.get("output", {}))
+            output.pop("folder_name", None)
+            output["location"] = "central"
+            _persist_profile_updates(profile, {"library_name": english_series_name, "show_name": english_series_name, "output": output})
+        else:
+            ensure_latin_generated_profile_name(profile)
     season_types_meta = series.get("seasonTypes", []) if isinstance(series, dict) else []
     if not isinstance(season_types_meta, list):
         season_types_meta = []
@@ -3175,6 +3411,9 @@ def update_profile_metadata(script_dir: Path, profile: dict, token: str) -> Path
             print(f" unavailable ({direct_error})")
         else:
             print(" unavailable")
+
+    # Presentation boundary: English first; Latin/romaji is acceptable.
+    enforce_latin_episode_presentation_titles(token, orders, language)
 
     # Alternate/flexible season endpoints may return original-language titles.
     # Use the translated normal order as the canonical English title source while
@@ -3539,7 +3778,9 @@ def create_generated_profile(script_dir: Path, search_result: dict, library_name
     series_id = int(search_result["_series_id"])
     existing = profile_for_tvdb_id(script_dir, series_id)
     if existing:
-        if library_name.strip():
+        existing = ensure_latin_generated_profile_name(existing)
+        current = str(existing.get("library_name") or existing.get("show_name") or existing.get("profile_name") or "").strip()
+        if not _is_latin_presentation_text(current) and _is_latin_presentation_text(library_name):
             output = dict(existing.get("output", {}))
             output.pop("folder_name", None)
             output["location"] = "central"
@@ -3547,7 +3788,12 @@ def create_generated_profile(script_dir: Path, search_result: dict, library_name
             existing = _persist_profile_updates(existing, {"library_name": clean_library_name, "show_name": clean_library_name, "output": output})
         return existing
 
-    name = str(search_result.get("name") or search_result.get("title") or f"TVDB {series_id}").strip()
+    provider_name = str(search_result.get("name") or search_result.get("title") or f"TVDB {series_id}").strip()
+    name = preferred_series_presentation_name(search_result, fallback_hint=library_name)
+    if not name:
+        print("\nERROR: TheTVDB match has no English or Latin-script/romaji title Kurina can use safely for library naming.")
+        print("Kurina will not create folders or episode filenames in a non-Latin script.")
+        return None
     raw_lang = str(search_result.get("primary_language") or "").strip()
     original = _prompt_supported_original_language(raw_lang)
     if not original:
@@ -3564,9 +3810,7 @@ def create_generated_profile(script_dir: Path, search_result: dict, library_name
 
     aliases: List[str] = [name]
     aliases.extend(str(x) for x in search_result.get("aliases", []) if str(x).strip())
-    translations = search_result.get("translations", {})
-    if isinstance(translations, dict):
-        aliases.extend(str(x) for x in translations.values() if str(x).strip())
+    aliases.extend(_translation_named_values(search_result.get("translations"), "eng"))
     dedup_aliases: List[str] = []
     seen_aliases = set()
     for alias in aliases:
@@ -3585,7 +3829,7 @@ def create_generated_profile(script_dir: Path, search_result: dict, library_name
 
     profile["profile_version"] = max(int(profile.get("profile_version", 5)), 5)
     profile["profile_name"] = name
-    chosen_library_name = canonical_series_library_name(library_name.strip() or name)
+    chosen_library_name = canonical_series_library_name(name)
     profile["library_name"] = chosen_library_name
     profile["show_name"] = chosen_library_name
     profile["original_language"] = original
@@ -3600,6 +3844,7 @@ def create_generated_profile(script_dir: Path, search_result: dict, library_name
     profile["metadata"] = {
         "provider": "thetvdb",
         "series_id": series_id,
+        "provider_name": provider_name,
         "language": "eng",
         "season_types": ["official", "dvd", "absolute", "alternate", "alttwo", "regional"],
         "default_episode_order": "auto",
@@ -3706,6 +3951,8 @@ def ensure_profile_cache(script_dir: Path, profile: dict, token: Optional[str] =
     still requires the selected output order so Kurina never silently writes
     SxxEyy names using a different policy than the user chose.
     """
+    ensure_latin_generated_profile_name(profile)
+
     path = metadata_cache_path(script_dir, profile)
     policy = selected_episode_order(profile)
     wanted_order = resolved_episode_order(profile)
@@ -3714,16 +3961,36 @@ def ensure_profile_cache(script_dir: Path, profile: dict, token: Optional[str] =
         try:
             cached = json.loads(path.read_text(encoding="utf-8"))
             rows = cached.get("orders", {}).get(wanted_order, [])
-            if isinstance(rows, list) and rows:
-                return True
             official_rows = cached.get("orders", {}).get("official", [])
-            if not require_selected_order and isinstance(official_rows, list) and official_rows:
+            stale_script_titles = _order_rows_need_latin_refresh(rows) or _order_rows_need_latin_refresh(official_rows)
+            if isinstance(rows, list) and rows and not stale_script_titles:
+                return True
+            if not require_selected_order and isinstance(official_rows, list) and official_rows and not stale_script_titles:
                 if policy != "auto":
                     print(orange(
                         f"\n◐ Selected {episode_order_label(profile, policy, cached)} metadata is unavailable. "
                         "Assessment will use TheTVDB's normal/Aired representation for this run."
                     ))
                 return True
+            if stale_script_titles:
+                print(orange(
+                    "\n◐ Cached episode titles contain non-Latin script. "
+                    "Kurina will refresh English/romaji presentation metadata before continuing."
+                ))
+                try:
+                    token = token or get_tvdb_token()
+                    updated_path = update_profile_metadata(script_dir, profile, token)
+                    updated = json.loads(updated_path.read_text(encoding="utf-8"))
+                    refreshed_rows = updated.get("orders", {}).get(wanted_order, [])
+                    refreshed_official = updated.get("orders", {}).get("official", [])
+                    if isinstance(refreshed_rows, list) and refreshed_rows and not _order_rows_need_latin_refresh(refreshed_rows):
+                        return True
+                    if not require_selected_order and isinstance(refreshed_official, list) and refreshed_official and not _order_rows_need_latin_refresh(refreshed_official):
+                        return True
+                    return False
+                except Exception as exc:
+                    print(f"ERROR refreshing Latin presentation titles: {exc}")
+                    return False
             print(f"\nThe cached TheTVDB metadata for {profile['profile_name']} does not contain the selected {episode_order_label(profile, policy, cached)}.")
         except Exception:
             cached = {}

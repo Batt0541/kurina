@@ -105,8 +105,8 @@ class KurinaV0625SeriesIdentityBoundaryTests(unittest.TestCase):
 
         self.assertIs(profile, generated)
         self.assertEqual(queries[:2], ["Attack on Titans", "Shingeki no Kyojin"])
-        # Folder aliases are discovery evidence; canonical TVDB title remains the library default.
-        create.assert_called_once_with(Path(self.tmp.name), result)
+        # The matched folder label is passed only as a Latin/romaji fallback; English provider translations still win.
+        create.assert_called_once_with(Path(self.tmp.name), result, library_name="Shingeki no Kyojin")
 
     def test_assessment_never_recursively_detects_parent_folder_media(self):
         from kurina.engine import runtime

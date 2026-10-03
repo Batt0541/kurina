@@ -1,4 +1,12 @@
-# Kurina v0.6.2.5 — General Media Intelligence Architecture
+# Kurina v0.6.2.6 — General Media Intelligence Architecture
+
+## Latin presentation boundary (v0.6.2.6)
+
+Series / episode identity and library presentation are separate contracts. A TheTVDB canonical identity may legitimately be native-script (for example `進撃の巨人`) while the user's canonical library naming must remain English or Latin-script Japanese romaji. Kurina therefore resolves identity first, then derives presentation independently.
+
+Series presentation priority is English provider translation → other Latin provider title/alias → Latin identity hint. Generated profiles retain stable TVDB series ID and provider identity, but `library_name` / `show_name` are presentation-only values. Episode orders are similarly keyed by stable TVDB episode IDs; if an English order endpoint falls back to original-script names, Kurina resolves the same episode ID through the translation endpoint and propagates the presentation title across all order mappings.
+
+This boundary is fail-closed: if neither English nor Latin/romaji presentation can be obtained, Kurina does not certify or write non-Latin filenames. Older generated profiles/caches are migrated lazily at use time.
 
 ## Series identity path boundary (v0.6.2.5)
 

@@ -1,0 +1,25 @@
+KURINA v0.6.2.6 — LATIN PRESENTATION BOUNDARY
+================================================
+
+ISSUE
+-----
+Attack on Titan / Shingeki no Kyojin (TVDB 267440) resolved to the correct series after v0.6.2.5, but TheTVDB returned a Japanese-script canonical series name and Japanese episode names from a fallback episode-order route. Kurina incorrectly reused those provider labels as library presentation.
+
+FIX
+---
+- Provider identity and library presentation are now distinct.
+- Series naming priority: English provider translation, then a Latin/romaji provider alias/title, then a Latin folder identity hint.
+- Episode naming uses stable TVDB episode ID and fetches English translation when an order response contains original-script text.
+- Presentation titles are propagated across alternate orders without changing episode identity/order.
+- Existing generated profiles and caches are healed automatically.
+- If no English or Latin/romaji title exists, Kurina stops instead of writing non-Latin filenames.
+
+SAFETY
+------
+- No change to protected remux command construction, media validation or atomic processing.
+- No change to v0.6.2.5 series path-boundary / sibling-contamination protections.
+- Source and NAS immutability rules unchanged.
+
+REGRESSION
+----------
+101 automated tests passing, including Attack on Titan / Shingeki no Kyojin series + episode naming coverage.

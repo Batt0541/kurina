@@ -1,6 +1,14 @@
 KURINA — VERSION HISTORY (formerly Media Automator)
 =================================
 
+v0.6.2.6 — Latin Presentation Boundary
+- Separates TVDB provider identity from library-facing presentation for episodic series.
+- English series names are preferred; Latin-script/romaji aliases are accepted when English is unavailable.
+- Per-episode English translation fallback repairs TVDB order responses that return Japanese/original-script names.
+- Existing generated profiles and stale metadata caches are auto-healed before Assessment/Remux continues.
+- Non-Latin presentation metadata now fails closed if no English/romaji equivalent can be resolved.
+- Added Attack on Titan / Shingeki no Kyojin naming regression coverage; 101 automated tests passing.
+
 v0.6.2.5 — Series Identity Path Boundary
 - Fixed sibling-series contamination during assessment: Kurina no longer recursively scans parent folders to infer a selected series.
 - Generic SxxExx filenames now resolve by walking folder labels upward, nearest first (episode → Season/Saison → series folder), skipping season labels and generic collection containers.

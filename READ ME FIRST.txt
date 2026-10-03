@@ -8,10 +8,20 @@ SERIES IDENTITY EVIDENCE (v0.6.2.1)
 - Unique exact TheTVDB title + year matches can resolve automatically.
 - If still unresolved, Kurina prompts for the series name rather than guessing from unrelated profiles.
 
-KURINA v0.6.2.5 — SERIES IDENTITY PATH BOUNDARY TEST BUILD
+KURINA v0.6.2.6 — LATIN PRESENTATION BOUNDARY TEST BUILD
 ==================================================
 
 Kurina is a macOS-first local media-library intelligence, quality and normalisation system.
+
+WHAT CHANGED IN v0.6.2.6
+------------------------
+• Fixed a presentation-boundary regression exposed by Attack on Titan / Shingeki no Kyojin (TVDB 267440): TheTVDB may return the canonical series name and fallback episode titles in Japanese script even when Kurina successfully resolved the correct series.
+• Provider identity is now separate from library presentation. Kurina prefers an English series title; if unavailable it accepts a Latin-script provider alias / Japanese romaji such as Shingeki no Kyojin.
+• Generated profiles can retain the provider's native-script identity internally, but `library_name`, `show_name`, output folders and episode filenames must use Latin presentation text.
+• Episode metadata now has a second translation layer. If an order endpoint falls back to original-script titles, Kurina resolves the stable TVDB episode ID through the English translation endpoint and propagates that title to every episode order.
+• Older generated profiles and caches are healed automatically: a Japanese-script series presentation is replaced from a known Latin alias, and cached non-Latin episode titles trigger an automatic metadata refresh.
+• If TheTVDB genuinely cannot provide either an English or Latin/romaji title, Kurina fails closed rather than writing Japanese-script filenames.
+• The v0.6.2.5 path-boundary fix remains intact: no sibling-series scanning is reintroduced.
 
 WHAT CHANGED IN v0.6.2.5
 ------------------------
