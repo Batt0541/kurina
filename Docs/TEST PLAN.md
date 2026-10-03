@@ -1,4 +1,4 @@
-# Kurina v0.7.0 Test Plan
+# Kurina v0.7.x Test Plan
 
 ## Foundation / architecture gates
 

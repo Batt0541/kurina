@@ -28,7 +28,10 @@ def default_settings() -> dict:
     return {
         "output_root": str(Path.home() / "Downloads" / "Kurina Output"),
         "filename_pattern": DEFAULT_FILENAME_PATTERN,
-        # Keep existing libraries stable by default. Romaji-first is explicit.
+        # Ask once per Japanese series when both trusted English and Romaji titles
+        # exist. The fallback preference is used when the user presses Return or
+        # when only one presentation candidate is available.
+        "japanese_series_name_prompt": True,
         "japanese_series_name_preference": JapaneseNamePreference.ENGLISH_THEN_ROMAJI.value,
     }
 

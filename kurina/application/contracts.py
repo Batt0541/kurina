@@ -80,7 +80,7 @@ def validate_series_profile_contract(profile: dict) -> List[ContractIssue]:
                 "Japanese series presentation must be English or trusted Latin-script romaji",
             ))
         source = str(presentation_obj.get("source") or metadata.get("presentation_name_source") or "").strip()
-        trusted_sources = {"tvdb:eng", "identity-hint", "tvdb:jpn-romaji", "provider:jpn-romaji"}
+        trusted_sources = {"tvdb:eng", "identity-hint", "tvdb:jpn-romaji", "provider:jpn-romaji", "user-choice"}
         if source and source not in trusted_sources:
             issues.append(ContractIssue(
                 "presentation.untrusted_source",

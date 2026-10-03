@@ -1,41 +1,57 @@
-KURINA v0.7.0 — FOUNDATION TEST BUILD
-=====================================
+KURINA v0.7.1 — DECISION REFRESH TEST BUILD
+============================================
 
 Kurina is a macOS-first local media-library intelligence, quality and normalisation system.
 
-WHY v0.7.0
+WHY v0.7.1
 ----------
-v0.6 proved Kurina's behaviour against real libraries, but too much product logic had accumulated inside one compatibility runtime. v0.7.0 begins a deliberate strangler refactor: preserve the validated media engine, move high-risk concepts behind explicit domain/application contracts, and make incorrect state harder to represent.
+v0.7.0 established Kurina's new foundation: identity, evidence, presentation, policy and safety are explicit concepts rather than incidental strings and side effects. Real-media testing then exposed two decisions that still behaved too implicitly: Japanese series presentation defaulted without a one-time per-series choice, and historical track-source preferences could survive even when the user intentionally restarted a series from episode 1 to establish a new baseline.
 
-This is NOT a ground-up rewrite. The protected MKVToolNix command builder, output validator and atomic processing function remain hash-identical to the validated baseline.
+v0.7.1 turns those into explicit, durable user decisions while keeping factual media classification automatic.
 
-FOUNDATION CHANGES
-------------------
-• Stable SERIES IDENTITY is now explicitly separate from LIBRARY PRESENTATION. A TVDB ID does not change when the user chooses English versus Japanese Romaji naming.
-• Series evidence now carries provenance and scope. Folder discovery walks the selected path only; sibling media cannot become identity evidence.
-• Japanese series naming is an explicit preference instead of an accidental provider fallback:
-    - English → Romaji (default for existing-library stability)
-    - Romaji → English
-  Change it under Settings → File Naming.
-• Arbitrary Latin localisations are not Romaji. Language provenance remains mandatory.
-• Core media models now live in the domain layer: Track, EpisodeIdentity, EpisodePlan, ExpectedEpisode and TitleDB.
-• User settings ownership moved into storage; compatibility runtime wrappers remain so older calls continue to work.
-• SQLite schema v3 stores provider/native identity separately from display/presentation state. Existing v2 databases migrate additively.
-• Generated profiles persist explicit `series_identity` and `series_presentation` objects.
-• A profile contract gate catches contradictory identity/presentation state before Assess/Remux can act.
-• A managed-mutation safety gate blocks automatic output mutations outside local Kurina-managed output.
-• `kurina/ui/cli.py` is now the single canonical Terminal interface. The compatibility runtime no longer owns a second top-level menu.
-• Domain/application code is independent from Terminal and the compatibility engine.
-• Recovery domain exports remain backward-compatible.
+WHAT CHANGED
+------------
+• JAPANESE SERIES NAME — ASK ONCE
+  When Kurina has both a trusted English title and a trusted Romaji/local identity for a Japanese series, the default behaviour is now to ask once and remember the exact library-facing choice.
 
-ARCHITECTURE STATUS
--------------------
-The large `kurina/engine/runtime.py` still exists intentionally as a COMPATIBILITY ENGINE. Replacing 9k+ lines of real-media-tested behaviour in one rewrite would be unsafe. v0.7 progressively extracts one concept at a time behind tests; new product logic should not be added directly to the monolith unless it is part of a compatibility bridge.
+  Example:
+      TVDB identity: 267440 / 進撃の巨人
+      1 — Shingeki no Kyojin   (trusted selected-path alias)
+      2 — Attack on Titan      (English title)
+
+  The selected presentation never changes the provider identity.
+
+• SERIES BASELINE — RECONFIRM TRACK SOURCES
+  If a Remux batch includes S01E01 or absolute episode 1, Kurina treats it as a fresh editorial baseline. Previously remembered audio/subtitle source choices are not silently reused when multiple viable candidates exist, and a profile ranking alone cannot suppress the choice.
+
+  Choose once at the baseline; Kurina applies the source consistently where it can and remembers it for later episodes/runs.
+
+• SUBTITLE SOURCE MEMORY
+  Explicit subtitle-source decisions are remembered by semantic role/source family rather than file-local track ID. This allows a choice such as ADN vs lost108 to carry across episodes even when track numbers differ.
+
+• SERIES PREFERENCES
+  Settings → Series Preferences can now show/forget exact library-name choices plus remembered audio and subtitle source families.
+
+IMPORTANT: FACTS ARE NOT PREFERENCES
+------------------------------------
+Kurina still automatically classifies media when the evidence describes different semantic roles rather than competing sources. For example, a sparse signs/forced subtitle track and a full-dialogue subtitle track are not automatically treated as interchangeable just because they share a language.
+
+The baseline reset only forces a fresh decision when multiple VIABLE candidates compete for the SAME semantic role.
+
+BLEACH NOTE
+-----------
+The supplied Bleach reports show Kurina inferring `Français (ADN)` as signs/forced and `Français (lost108)` as full dialogue from subtitle-event density. The bundled Bleach profile also contains an older ranking hint favouring `lost108 + modif`. v0.7.1 keeps heuristics as fallback evidence but makes an explicit user choice stronger: restarting from episode 1 forces review of genuinely competing candidates, and the new decision is then persisted.
+
+FOUNDATION STATUS
+-----------------
+v0.7.1 continues the v0.7 strangler refactor. `kurina/engine/runtime.py` remains a compatibility engine so validated real-media behaviour is not rewritten wholesale. New foundation contracts remain outside the monolith and the protected media-processing core is unchanged.
 
 See:
   Docs/FOUNDATION AUDIT v0.7.0.md
   Docs/ARCHITECTURE.md
   Docs/TEST PLAN.md
+  Docs/VALIDATION v0.7.1.txt
+  Changelogs/CHANGELOG v0.7.1.txt
 
 SAFETY INVARIANTS
 -----------------
@@ -47,19 +63,19 @@ SAFETY INVARIANTS
 6. Library filenames remain portable across macOS + SMB/Windows.
 7. Durable processing provenance survives output moves/deletion.
 8. `REMUX SUCCESSFUL` still requires fresh post-remux verification.
+9. Persisted preferences are user policy, not provider identity or media fact.
+10. Restarting a series at its origin may refresh editorial choices without weakening factual classification.
 
-FIRST ACCEPTANCE TESTS
-----------------------
-1. Re-run the Shingeki no Kyojin / Attack on Titans source. It should resolve TVDB 267440 without any Bleach sibling evidence.
-2. With the default naming preference it should present as `Attack on Titan`.
-3. Settings → File Naming → Japanese series title preference → Romaji first should change the presentation to `Shingeki no Kyojin` while keeping TVDB 267440.
-4. Re-run a Dragon Ball Z ambiguity case and confirm the detailed audio evidence is unchanged.
-5. Run a normal episodic remux and confirm the closed-loop assessment/final success gate remains unchanged.
+RECOMMENDED ACCEPTANCE TESTS
+----------------------------
+1. Shingeki no Kyojin: Remux from the series source and confirm Kurina offers `Shingeki no Kyojin` and `Attack on Titan` once; choose Romaji and confirm subsequent runs remember it.
+2. Bleach: Remux a batch beginning with S01E01 and confirm Kurina does not silently reuse an old competing source preference; make the desired source choice and confirm it propagates/gets remembered.
+3. Start a later Bleach batch without S01E01 and confirm the new remembered source is reused when it still uniquely matches.
+4. Verify a normal remux still reaches the closed-loop Assess → repair if safe → reassess → `REMUX SUCCESSFUL` gate.
 
 TEST STATUS
 -----------
-136 automated tests pass: all historical regressions plus 28 v0.7 foundation/invariant tests. The protected processing-core hashes are unchanged.
-
+144 automated tests pass. The protected processing-core hashes remain identical to v0.7.0.
 
 ===============================================================================
 HISTORICAL RELEASE NOTES (v0.6.x and earlier)

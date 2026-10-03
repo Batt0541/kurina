@@ -1,0 +1,61 @@
+KURINA v0.7.1 — DECISION REFRESH
+================================
+
+WHY THIS RELEASE
+----------------
+v0.7.0 separated identity, presentation and policy structurally, but two real-media tests exposed places where historical heuristics could still behave like permanent editorial decisions:
+
+1. A Japanese series with both trusted English and Romaji names defaulted to English without asking the user which library presentation they wanted.
+2. Reprocessing a series from episode 1 could silently reuse an old source preference or a profile ranking that the user now wanted to revise.
+
+v0.7.1 makes those decisions explicit, durable and resettable without weakening deterministic media-role classification.
+
+JAPANESE SERIES PRESENTATION
+----------------------------
+- New default behaviour: ask once per Japanese series when both a trusted English title and a trusted Romaji/local identity are available.
+- The exact chosen library-facing name is persisted as `series_presentation_choice`; TVDB/provider identity is unchanged.
+- The prompt prefers exact aliases found on the selected path, so a path containing `Shingeki no Kyojin` can offer that alongside `Attack on Titan`.
+- Pressing Return uses the configured fallback ordering.
+- Settings still support fully automatic English→Romaji or Romaji→English behaviour.
+- Existing generated profiles without an explicit exact choice can receive the one-time prompt on a future Remux.
+
+SERIES BASELINE / TRACK DECISION REFRESH
+----------------------------------------
+- A Remux batch containing S01E01 or absolute episode 1 is treated as a fresh editorial baseline.
+- During that baseline pass, saved audio/subtitle source-family preferences are not silently reused.
+- If more than one viable candidate exists for a role, profile score/ranking is no longer sufficient to suppress the choice: Kurina exposes the candidates and asks.
+- The selected source is then applied consistently where possible and remembered for later episodes/runs.
+- Starting in the middle of a series continues to reuse remembered preferences when they still match the available media.
+
+SUBTITLE SOURCE MEMORY
+----------------------
+- Explicit subtitle source decisions are now persisted by semantic role (`sub_full:<lang>`, `sub_forced:<lang>`), not by file-local track ID.
+- Source-family matching tolerates track-ID changes between episodes.
+- A chosen source family can propagate to other pending episode ambiguities when exactly one matching candidate exists.
+- Explicit user decisions outrank historical profile ranking hints on subsequent non-baseline runs.
+
+IMPORTANT BOUNDARY
+------------------
+A series-baseline reset refreshes EDITORIAL SOURCE CHOICES; it does not convert factual classification into unnecessary prompts. For example, if Kurina can confidently establish that one subtitle track is sparse signs/forced content and another is full dialogue, those are different roles rather than two interchangeable candidates.
+
+PREFERENCES UX
+--------------
+Settings → Series Preferences can now show and forget:
+- exact per-series library presentation choice;
+- remembered audio source family;
+- remembered subtitle source family.
+
+BLEACH REAL-MEDIA FINDING
+-------------------------
+The supplied Bleach reports showed that Kurina inferred ADN as sparse signs/forced subtitles and lost108 as full dialogue by subtitle-event density. The bundled Bleach profile also contains historical scoring hints favouring `lost108 + modif`. v0.7.1 does not delete the heuristic: instead, a series-baseline remux forces review when multiple viable candidates compete for the same semantic role, and an explicit user decision thereafter outranks the heuristic.
+
+VALIDATION
+----------
+- 144 automated tests passing.
+- All Python modules compile.
+- Bundled profiles parse.
+- Launcher shell syntax passes.
+- Protected processing functions are hash-identical to v0.7.0:
+  build_mkvmerge_command  c0ae67ead0069e6a8fd617fd01f4cba7316333a60b4a7f376f9df17bb61999e0
+  validate_output         91bc8abe8b18cdbe97ed26e7247b170bab0524a63eccc6f3a529037aa4384ce7
+  process_plan            cbbb1f43f475ec4378b09f0b7fc9f3658e4f4642a1bbe3fc2fa5697a6bce799c

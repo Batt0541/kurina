@@ -1,0 +1,54 @@
+KURINA v0.7.1 — VALIDATION
+==========================
+Date: 2026-10-03
+Release: Decision Refresh test build
+Baseline: v0.7.0 Foundation
+
+AUTOMATED TESTS
+---------------
+144 tests passing.
+
+New v0.7.1 coverage includes:
+- Japanese-series naming defaults to ask-once behaviour.
+- Exact selected-path Romaji alias can be chosen and remembered independently from TVDB identity.
+- An explicit per-series presentation choice outranks the global fallback policy.
+- Starting a batch at S01E01 / absolute episode 1 is detected as a series-baseline refresh.
+- Forced baseline review converts a uniquely ranked but still competing candidate set into an explicit ambiguity.
+- Saved audio source preferences are ignored during a baseline refresh and the user is prompted again.
+- Subtitle source choices are persisted by semantic source family.
+- Subtitle source-family decisions can propagate across episodes whose file-local track IDs differ.
+
+STATIC / PACKAGE CHECKS
+-----------------------
+PASS — all Kurina + test Python modules compile.
+PASS — all 11 bundled profile JSON files parse.
+PASS — RUN_KURINA.command passes `bash -n`.
+PASS — domain/application layers contain no compatibility-runtime imports.
+PASS — final ZIP passes integrity testing.
+PASS — fresh extraction of the packaged ZIP runs the complete test suite successfully.
+
+PROTECTED PROCESSING CORE
+-------------------------
+Compared function source against v0.7.0; hashes are identical.
+
+build_mkvmerge_command
+  c0ae67ead0069e6a8fd617fd01f4cba7316333a60b4a7f376f9df17bb61999e0
+  IDENTICAL
+
+validate_output
+  91bc8abe8b18cdbe97ed26e7247b170bab0524a63eccc6f3a529037aa4384ce7
+  IDENTICAL
+
+process_plan
+  cbbb1f43f475ec4378b09f0b7fc9f3658e4f4642a1bbe3fc2fa5697a6bce799c
+  IDENTICAL
+
+REAL-MEDIA EVIDENCE DRIVING THIS RELEASE
+----------------------------------------
+Attack on Titan reports confirmed v0.7.0 resolved the correct provider identity but used the automatic English-first presentation policy without a one-time per-series prompt.
+
+Bleach reports confirmed Kurina could infer Français (ADN) as sparse signs/forced and Français (lost108) as full dialogue from subtitle-event density. The Bleach profile also contains historical source-ranking hints. v0.7.1 therefore resets editorial source decisions at the canonical series origin without turning distinct semantic roles into artificial ambiguities.
+
+SAFETY STATUS
+-------------
+No changes were made to the protected mkvmerge command builder, output validator or atomic processing function. Existing source immutability, NAS read-only, SMB-safe naming, provenance, recovery and closed-loop success-gate behaviours remain covered by the historical regression suite.

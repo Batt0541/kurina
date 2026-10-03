@@ -1,4 +1,4 @@
-# Kurina v0.7.0 — Foundation Architecture
+# Kurina v0.7.x — Foundation Architecture
 
 v0.7.0 begins a strangler refactor around the validated v0.6 compatibility engine. The architectural rule is **dependencies point inward**: pure domain concepts do not know about Terminal, TheTVDB HTTP, MKVToolNix, Finder tags or SQLite; application policy consumes domain concepts; adapters/storage/UI provide effects around those policies.
 

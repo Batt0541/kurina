@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kurina v0.7.0
+"""Kurina v0.7.1
 
 Conservative MKV normaliser for macOS + MKVToolNix.
 
@@ -83,7 +83,7 @@ from kurina.domain.recovery import (
 )
 
 APP_NAME = "Kurina"
-APP_VERSION = "0.7.0"
+APP_VERSION = "0.7.1"
 LEGACY_APP_NAME = "Media Automator"
 
 MKVMERGE_CANDIDATES = [
@@ -954,7 +954,7 @@ def ensure_latin_generated_profile_name(profile: dict, fallback_hint: str = "") 
     # v0.6.2.7 treats pre-policy Japanese Latin names as untrusted because
     # v0.6.2.6 could have selected an arbitrary localisation such as Slovak.
     source = str(metadata.get("presentation_name_source") or "").strip()
-    trusted_sources = {"tvdb:eng", "identity-hint", "tvdb:jpn-romaji", "provider:jpn-romaji"}
+    trusted_sources = {"tvdb:eng", "identity-hint", "tvdb:jpn-romaji", "provider:jpn-romaji", "user-choice"}
     if original == "ja" and source in trusted_sources and _is_latin_presentation_text(current):
         return profile
 
@@ -988,6 +988,109 @@ def fetch_tvdb_series_presentation_title(token: str, series_id: int, language: s
             return canonical_series_library_name(title)
     return ""
 
+
+
+def _saved_series_presentation_choice(profile: dict) -> Optional[dict]:
+    """Return an explicit per-series library-name choice, if the user made one."""
+    try:
+        sid = _series_id_from_profile(profile)
+        if sid is None:
+            return None
+        from kurina.storage import default_database
+        value = default_database().get_user_decision(int(sid), "series_presentation_choice")
+        return value if isinstance(value, dict) else None
+    except Exception:
+        return None
+
+
+def maybe_prompt_japanese_series_presentation(profile: dict, input_root: Optional[Path] = None) -> bool:
+    """Ask once when a Japanese series has two meaningful Latin presentations.
+
+    This is an interaction-layer decision, not provider identity.  The exact name
+    selected by the user is persisted as a per-series override so Kurina never has
+    to infer that an arbitrary Latin alias is romaji merely because it uses Latin
+    characters.
+    """
+    if canonical_language_value(str(profile.get("original_language") or "")) != "ja":
+        return True
+    metadata = profile.get("metadata", {}) if isinstance(profile.get("metadata"), dict) else {}
+    if not bool(metadata.get("generated")):
+        return True
+    if _saved_series_presentation_choice(profile):
+        return True
+    settings = load_user_settings()
+    if not bool(settings.get("japanese_series_name_prompt", True)):
+        return True
+
+    current = str(profile.get("library_name") or profile.get("show_name") or "").strip()
+    current_source = str(metadata.get("presentation_name_source") or "").strip()
+    discovery = str(metadata.get("discovery_alias") or profile.get("series_presentation", {}).get("discovery_alias") or "").strip()
+
+    english = current if current_source == "tvdb:eng" and _is_latin_presentation_text(current) else ""
+    token: Optional[str] = None
+    if not english:
+        try:
+            token = get_tvdb_token()
+            sid = _series_id_from_profile(profile)
+            if sid is not None:
+                english = fetch_tvdb_series_presentation_title(token, int(sid), "eng")
+        except Exception:
+            english = ""
+    if not english or not _is_latin_presentation_text(english):
+        return True
+
+    # Prefer an exact known alias encountered on the selected path.  This lets a
+    # structure such as Shingeki no Kyojin/Attack on Titans resolve the meaningful
+    # alias instead of merely taking the nearest folder label.
+    english_name = canonical_series_library_name(english)
+    if input_root is not None:
+        known = {_series_identity_key(x) for x in profile_detection_aliases(profile)}
+        for hint in series_folder_identity_candidates(input_root):
+            candidate = canonical_series_library_name(hint.title)
+            if (_series_identity_key(candidate) in known and _is_latin_presentation_text(candidate)
+                    and normalise_text(candidate) != normalise_text(english_name)):
+                discovery = candidate
+                break
+    if not discovery or not _is_latin_presentation_text(discovery):
+        return True
+
+    local_name = canonical_series_library_name(discovery)
+    if not local_name or not english_name or normalise_text(local_name) == normalise_text(english_name):
+        return True
+
+    print("\n" + "=" * 74)
+    print(" JAPANESE SERIES — LIBRARY NAME")
+    print("=" * 74)
+    print("Kurina found two trusted presentation choices for the same TVDB series.")
+    print("This changes only your library-facing name; provider identity stays unchanged.")
+    print(f"  1 — {local_name}   (title found in your selected folder path)")
+    print(f"  2 — {english_name}   (English title)")
+    default_pref = JapaneseNamePreference.parse(settings.get("japanese_series_name_preference"))
+    default_number = "1" if default_pref is JapaneseNamePreference.ROMAJI_THEN_ENGLISH else "2"
+    raw = input(f"Choose [Return = {default_number}]: ").strip()
+    choice = raw or default_number
+    if choice not in {"1", "2"}:
+        print("Cancelled. Kurina will keep the current presentation for now.")
+        return True
+
+    selected_name = local_name if choice == "1" else english_name
+    source = "user-choice"
+    preference = (JapaneseNamePreference.ROMAJI_THEN_ENGLISH if choice == "1"
+                  else JapaneseNamePreference.ENGLISH_THEN_ROMAJI)
+    try:
+        sid = _series_id_from_profile(profile)
+        if sid is not None:
+            from kurina.storage import default_database
+            db = default_database()
+            db.set_user_decision(int(sid), "series_presentation_choice", {
+                "name": selected_name, "source": source, "label": "folder title" if choice == "1" else "English title"
+            })
+            db.set_user_decision(int(sid), "series_name_preference", {"value": preference.value})
+    except Exception:
+        pass
+    _persist_generated_series_presentation(profile, selected_name, source, discovery, preference)
+    print(green(f"✓ Remembered {selected_name} as this series' library name."))
+    return True
 
 def _tvdb_series_result_year(item: dict) -> str:
     raw = str(item.get("year") or item.get("first_air_time") or item.get("firstAired") or "")
@@ -1958,13 +2061,20 @@ def subtitle_score(track: Track, lang: str, profile: dict, forced: bool) -> int:
     return score
 
 
-def choose_unique_best(candidates: List[Track], score_func, label: str, plan: EpisodePlan) -> Optional[Track]:
+def choose_unique_best(candidates: List[Track], score_func, label: str, plan: EpisodePlan, *, force_review: bool = False) -> Optional[Track]:
     if not candidates:
         return None
     scored = sorted(((score_func(t), t) for t in candidates), key=lambda x: (x[0], -x[1].id), reverse=True)
     top_score = scored[0][0]
     winners = [t for score, t in scored if score == top_score]
-    if len(winners) != 1:
+    # A full-series restart is a deliberate policy reset point. When the batch
+    # includes the canonical first episode, Kurina revalidates *ranked* source
+    # choices instead of silently reusing historical scoring/profile bias. Clear
+    # semantic classifications (e.g. commentary vs normal, signs vs dialogue) are
+    # still applied before candidates reach this function.
+    review_candidates = candidates if force_review and len(candidates) > 1 else winners
+    if len(review_candidates) != 1:
+        winners = list(review_candidates)
         # Track names are often duplicated in enthusiast releases. Include the
         # technical identity already exposed by MKVToolNix so assessment reports
         # do not present two visually identical choices.
@@ -1983,7 +2093,7 @@ def choose_unique_best(candidates: List[Track], score_func, label: str, plan: Ep
     return winners[0]
 
 
-def classify_tracks(data: dict, profile: dict, plan: EpisodePlan) -> None:
+def classify_tracks(data: dict, profile: dict, plan: EpisodePlan, *, review_ranked_choices: bool = False) -> None:
     tracks = tracks_from_json(data)
     videos = [t for t in tracks if t.type == "video"]
     audios = [t for t in tracks if t.type == "audio"]
@@ -2026,6 +2136,7 @@ def classify_tracks(data: dict, profile: dict, plan: EpisodePlan) -> None:
             lambda t, lang=lang: audio_score(t, lang, profile),
             f"{LANG_DISPLAY.get(lang, lang)} audio",
             plan,
+            force_review=review_ranked_choices,
         )
         if chosen:
             plan.roles[f"audio:{lang}"] = chosen
@@ -2068,11 +2179,14 @@ def classify_tracks(data: dict, profile: dict, plan: EpisodePlan) -> None:
                 elif lang in preferred_full:
                     plan.incomplete.append(f"Missing full {LANG_DISPLAY.get(lang, lang)} subtitle")
             else:
+                role = f"sub_full:{lang}"
+                ranked_full = full_candidates if review_ranked_choices else _apply_saved_subtitle_preference(full_candidates, profile, role, plan)
                 chosen_full = choose_unique_best(
-                    full_candidates,
+                    ranked_full,
                     lambda t, lang=lang: subtitle_score(t, lang, profile, forced=False),
                     f"full {LANG_DISPLAY.get(lang, lang)} subtitles",
                     plan,
+                    force_review=review_ranked_choices,
                 )
                 if chosen_full:
                     plan.roles[f"sub_full:{lang}"] = chosen_full
@@ -2085,11 +2199,14 @@ def classify_tracks(data: dict, profile: dict, plan: EpisodePlan) -> None:
                             )
 
         if lang in forced_order and forced_candidates:
+            role = f"sub_forced:{lang}"
+            ranked_forced = forced_candidates if review_ranked_choices else _apply_saved_subtitle_preference(forced_candidates, profile, role, plan)
             chosen_forced = choose_unique_best(
-                forced_candidates,
+                ranked_forced,
                 lambda t, lang=lang: subtitle_score(t, lang, profile, forced=True),
                 f"forced/signs {LANG_DISPLAY.get(lang, lang)} subtitles",
                 plan,
+                force_review=review_ranked_choices,
             )
             if chosen_forced:
                 plan.roles[f"sub_forced:{lang}"] = chosen_forced
@@ -2624,7 +2741,7 @@ def mark_processed_outputs(mkvmerge: str, plans: List[EpisodePlan], profile: dic
 
 
 
-def build_plan(source: Path, data: dict, profile: dict, titles: TitleDB, output_root: Path) -> EpisodePlan:
+def build_plan(source: Path, data: dict, profile: dict, titles: TitleDB, output_root: Path, *, review_ranked_choices: bool = False) -> EpisodePlan:
     plan = EpisodePlan(source=source, source_json=data)
     plan.hs = source_is_hs(source, profile)
     identify_episode(source, profile, titles, plan)
@@ -2632,7 +2749,7 @@ def build_plan(source: Path, data: dict, profile: dict, titles: TitleDB, output_
         plan.output = render_output_path(output_root, profile, plan.identity)
     if plan.hs:
         plan.info.append("Source filename is marked HS (hors-série)")
-    classify_tracks(data, profile, plan)
+    classify_tracks(data, profile, plan, review_ranked_choices=review_ranked_choices)
     if source_matches_target_structure(plan, profile):
         if plan.output is not None:
             try:
@@ -3979,11 +4096,20 @@ def _ensure_generated_series_presentation(profile: dict, token: Optional[str] = 
         current = str(profile.get("library_name") or profile.get("show_name") or profile.get("profile_name") or "").strip()
         return _is_latin_presentation_text(current), token
 
+    explicit_choice = _saved_series_presentation_choice(profile)
+    if explicit_choice:
+        chosen = str(explicit_choice.get("name") or "").strip()
+        if chosen and _is_latin_presentation_text(chosen):
+            pref = japanese_series_name_preference(profile)
+            hint0 = fallback_hint.strip() or str(metadata.get("discovery_alias") or "").strip()
+            _persist_generated_series_presentation(profile, chosen, "user-choice", hint0, pref)
+            return True, token
+
     pref = japanese_series_name_preference(profile)
     hint = fallback_hint.strip() or str(metadata.get("discovery_alias") or "").strip()
     current = str(profile.get("library_name") or profile.get("show_name") or profile.get("profile_name") or "").strip()
     source = str(metadata.get("presentation_name_source") or "").strip()
-    trusted_sources = {"tvdb:eng", "identity-hint", "tvdb:jpn-romaji", "provider:jpn-romaji"}
+    trusted_sources = {"tvdb:eng", "identity-hint", "tvdb:jpn-romaji", "provider:jpn-romaji", "user-choice"}
 
     # Romaji-first is an explicit user policy.  Only a trusted local/provider-JA
     # source may satisfy it; arbitrary Latin aliases remain ineligible.
@@ -6287,6 +6413,78 @@ def ambiguity_role(label: str) -> Optional[str]:
     return None
 
 
+def subtitle_source_family_key(track: Track) -> str:
+    """Stable-enough semantic key for subtitle source lineage.
+
+    Track IDs are file-local and release version suffixes often change while the
+    underlying source (e.g. lost108, ADN, DSNP) remains the same.
+    """
+    text = normalise_text(track.name)
+    text = re.sub(r"\bv(?:er(?:sion)?)?\s*\d+(?:\.\d+)*\b", " ", text)
+    text = re.sub(r"\b(?:full|subtitle|subtitles|forced|signs?|songs?)\b", " ", text)
+    text = re.sub(r"\b(?:francais|french|english|anglais|japanese|japonais|espanol|spanish|italian|italiano|portuguese|portugues)\b", " ", text)
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    return SPACE_RE.sub(" ", text).strip() or normalise_text(track.name)
+
+
+def _load_role_source_preference(profile: dict, role: str) -> Optional[dict]:
+    if not role.startswith("sub_"):
+        return None
+    try:
+        sid = _series_id_from_profile(profile)
+        if sid is None:
+            return None
+        from kurina.storage import default_database
+        value = default_database().get_user_decision(int(sid), f"track_source_family:{role}")
+        return value if isinstance(value, dict) else None
+    except Exception:
+        return None
+
+
+def _save_role_source_preference(profile: dict, role: str, track: Track) -> None:
+    if not role.startswith("sub_"):
+        return
+    try:
+        sid = _series_id_from_profile(profile)
+        if sid is None:
+            return
+        from kurina.storage import default_database
+        default_database().set_user_decision(int(sid), f"track_source_family:{role}", {
+            "family_key": subtitle_source_family_key(track),
+            "label": track.name or f"track {track.id}",
+        })
+    except Exception:
+        pass
+
+
+def _apply_saved_subtitle_preference(candidates: List[Track], profile: dict, role: str, plan: EpisodePlan) -> List[Track]:
+    saved = _load_role_source_preference(profile, role)
+    if not saved or len(candidates) < 2:
+        return candidates
+    wanted = str(saved.get("family_key") or "")
+    matches = [t for t in candidates if subtitle_source_family_key(t) == wanted]
+    if len(matches) == 1:
+        plan.info.append(f"Using remembered {role} source preference: {matches[0].name or 'track '+str(matches[0].id)}")
+        return matches
+    return candidates
+
+
+def _apply_subtitle_family_to_pending_ambiguities(plans: List[EpisodePlan], role: str, family_key: str) -> int:
+    applied = 0
+    for plan in plans:
+        for ambiguity in list(plan.ambiguities):
+            if ambiguity_role(str(ambiguity.get("label") or "")) != role:
+                continue
+            candidates = _ambiguity_candidates(plan, ambiguity)
+            matches = [t for t in candidates if subtitle_source_family_key(t) == family_key]
+            if len(matches) != 1:
+                continue
+            idx = candidates.index(matches[0])
+            if apply_ambiguity_choice(plan, ambiguity, idx, False):
+                applied += 1
+    return applied
+
+
 def _ambiguity_candidates(plan: EpisodePlan, ambiguity: dict) -> List[Track]:
     ids = {int(x) for x in ambiguity.get("candidate_ids", [])}
     return [t for t in tracks_from_json(plan.source_json or {}) if t.id in ids]
@@ -6838,7 +7036,7 @@ def keep_all_audio_role_tracks(plans: List[EpisodePlan], role: str) -> None:
         plan.drop_tracks = dedupe_tracks(plan.drop_tracks)
 
 
-def resolve_audio_consistency_ambiguities(plans: List[EpisodePlan], profile: dict) -> set[str]:
+def resolve_audio_consistency_ambiguities(plans: List[EpisodePlan], profile: dict, *, reuse_saved_preferences: bool = True) -> set[str]:
     """Resolve audio ambiguity from batch context before exact-pattern prompts.
 
     Source-family choice is semantic and persists per series/role.  Concrete
@@ -6866,7 +7064,7 @@ def resolve_audio_consistency_ambiguities(plans: List[EpisodePlan], profile: dic
         lang = role.split(":", 1)[1]
         label = f"{LANG_DISPLAY.get(lang, lang)} audio"
 
-        saved = _load_saved_audio_source_preference(profile, role)
+        saved = _load_saved_audio_source_preference(profile, role) if reuse_saved_preferences else None
         if saved:
             wanted_key = str(saved.get("family_key") or "")
             matched = next((row for row in families if str(row.get("key")) == wanted_key), None)
@@ -6967,7 +7165,7 @@ def resolve_audio_consistency_ambiguities(plans: List[EpisodePlan], profile: dic
             print(orange(f"◐ {unresolved} episode(s) did not contain one unique match for that source family and remain reviewable."))
     return deliberately_unresolved
 
-def resolve_batch_ambiguities(plans: List[EpisodePlan], profile: dict) -> bool:
+def resolve_batch_ambiguities(plans: List[EpisodePlan], profile: dict, *, reuse_saved_preferences: bool = True) -> bool:
     """Resolve track-selection ties before any remux starts.
 
     Returns True when no structured ambiguity remains. Other REVIEW reasons may
@@ -6977,7 +7175,9 @@ def resolve_batch_ambiguities(plans: List[EpisodePlan], profile: dict) -> bool:
     # recur across an entire release are stronger evidence than exact per-file
     # candidate signatures. Resolve those first, then keep the original exact
     # signature workflow as the conservative fallback for anything left.
-    deliberately_unresolved_audio = resolve_audio_consistency_ambiguities(plans, profile)
+    deliberately_unresolved_audio = resolve_audio_consistency_ambiguities(
+        plans, profile, reuse_saved_preferences=reuse_saved_preferences
+    )
 
     groups: Dict[tuple, List[Tuple[EpisodePlan, dict]]] = {}
     for plan in plans:
@@ -6995,6 +7195,10 @@ def resolve_batch_ambiguities(plans: List[EpisodePlan], profile: dict) -> bool:
     print("Kurina will resolve these decisions before starting the batch. Nothing has been remuxed yet.")
 
     for group_no, (_sig, occurrences) in enumerate(groups.items(), start=1):
+        # A prior source-family decision may already have resolved this group.
+        occurrences = [(p, a) for p, a in occurrences if a in p.ambiguities]
+        if not occurrences:
+            continue
         first_plan, first_amb = occurrences[0]
         candidates = _ambiguity_candidates(first_plan, first_amb)
         print(f"\nAmbiguity {group_no}/{len(groups)} — {first_amb['label']}")
@@ -7029,6 +7233,16 @@ def resolve_batch_ambiguities(plans: List[EpisodePlan], profile: dict) -> bool:
         if apply_all:
             for plan, ambiguity in list(occurrences):
                 apply_ambiguity_choice(plan, ambiguity, choice_index, keep_both)
+            role = ambiguity_role(str(first_amb.get("label") or ""))
+            if role and role.startswith("sub_") and not keep_both and choice_index is not None:
+                chosen_track = candidates[choice_index]
+                _save_role_source_preference(profile, role, chosen_track)
+                family_key = subtitle_source_family_key(chosen_track)
+                propagated = _apply_subtitle_family_to_pending_ambiguities(plans, role, family_key)
+                print(green(
+                    f"✓ Remembered {chosen_track.name or 'selected track'} as the {display_series_name(profile)} "
+                    f"{first_amb['label']} source" + (f" and applied it to {propagated} additional episode(s)." if propagated else ".")
+                ))
         else:
             # First occurrence uses the decision already made; remaining files are
             # asked independently so a batch can still become fully safe.
@@ -8839,6 +9053,36 @@ def recover_incomplete_outputs(script_dir: Path, target: Optional[Path] = None) 
     return 0
 
 
+def batch_includes_series_origin(plans: List[EpisodePlan]) -> bool:
+    """True when the selected remux batch includes the canonical first episode."""
+    for plan in plans:
+        if plan.identity.absolute == 1:
+            return True
+        if plan.identity.season == 1 and plan.identity.episode == 1:
+            return True
+    return False
+
+
+def rebuild_plans_for_baseline_choice_review(plans: List[EpisodePlan], profile: dict, titles: TitleDB, output_root: Path) -> List[EpisodePlan]:
+    """Rebuild already-inspected plans with ranked source choices exposed.
+
+    No media is re-read from disk: the mkvmerge JSON captured during the first
+    inspection pass is reused.  This is intentionally triggered only when a
+    Remux batch includes the series origin, making a from-the-beginning pass the
+    natural point to re-confirm editorial track-source choices.
+    """
+    rebuilt: List[EpisodePlan] = []
+    for plan in plans:
+        if isinstance(plan.source_json, dict):
+            rebuilt.append(build_plan(
+                plan.source, plan.source_json, profile, titles, output_root,
+                review_ranked_choices=True,
+            ))
+        else:
+            rebuilt.append(plan)
+    return rebuilt
+
+
 def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
     """Purpose-driven REMUX flow: understand → resolve → plan → batch → validate."""
     mkvmerge = find_mkvmerge()
@@ -8862,6 +9106,8 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
 
     profile = resolve_remux_profile(script_dir, input_root)
     if not profile:
+        return 0
+    if not maybe_prompt_japanese_series_presentation(profile, input_root):
         return 0
     profile = apply_media_policy(profile)
     if media_kind(profile) == "series" and not require_valid_series_profile(profile):
@@ -8906,6 +9152,17 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
             plan.reviews.append(f"Could not inspect media: {exc}")
             plans.append(plan)
 
+    baseline_choice_review = batch_includes_series_origin(plans)
+    if baseline_choice_review:
+        print("\n" + "=" * 74)
+        print(" SERIES BASELINE — RECONFIRM TRACK SOURCES")
+        print("=" * 74)
+        print("This Remux batch includes the first episode of the series.")
+        print("Kurina will treat this as a fresh baseline: previous source preferences and")
+        print("profile ranking hints will not silently decide between multiple viable tracks.")
+        print("Your new choices will be remembered for the rest of the batch and future runs.")
+        plans = rebuild_plans_for_baseline_choice_review(plans, profile, titles, output_root)
+
     mark_duplicate_outputs(plans)
 
     # Resolve track ties before any file is processed. This lets a full release
@@ -8914,7 +9171,9 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
         print(orange(f"\n◐ Kurina found {sum(len(p.ambiguities) for p in plans)} track-selection ambiguity decision(s)."))
         answer = input("Resolve them now before remuxing? [Y/n]: ").strip().lower()
         if answer in {"", "y", "yes"}:
-            resolve_batch_ambiguities(plans, profile)
+            resolve_batch_ambiguities(
+                plans, profile, reuse_saved_preferences=not baseline_choice_review
+            )
 
     manifest = load_manifest(output_root, profile)
     imported = merge_legacy_manifests(manifest, input_root)
@@ -9282,6 +9541,23 @@ def episode_order_settings_menu(script_dir: Path) -> int:
             print(green(f"✓ {display_series_name(profile)} now uses {label}."))
 
 
+def _decision_preference_label(item: dict) -> str:
+    key = str(item.get("decision_key") or "")
+    value = item.get("value") if isinstance(item.get("value"), dict) else {}
+    if key == "series_presentation_choice":
+        return f"Library name → {value.get('name') or 'saved choice'}"
+    if key.startswith("audio_source_family:"):
+        role = key.split("audio_source_family:", 1)[-1]
+        lang = role.split(":", 1)[1] if ":" in role else role
+        return f"{LANG_DISPLAY.get(lang, lang)} audio → {value.get('label') or value.get('family_key') or 'saved source'}"
+    if key.startswith("track_source_family:"):
+        role = key.split("track_source_family:", 1)[-1]
+        kind, _, lang = role.partition(":")
+        role_label = "full subtitles" if kind == "sub_full" else "signs/forced subtitles"
+        return f"{LANG_DISPLAY.get(lang, lang)} {role_label} → {value.get('label') or value.get('family_key') or 'saved source'}"
+    return key
+
+
 def series_preferences_menu() -> int:
     try:
         from kurina.storage.database import default_database
@@ -9293,22 +9569,20 @@ def series_preferences_menu() -> int:
         rows = []
         for series in db.series_rows():
             decisions = db.user_decisions_for_series(int(series["provider_series_id"]))
-            audio = [d for d in decisions if str(d.get("decision_key") or "").startswith("audio_source_family:")]
-            if audio:
-                rows.append((series, audio))
+            relevant = [d for d in decisions if (
+                str(d.get("decision_key") or "").startswith("audio_source_family:")
+                or str(d.get("decision_key") or "").startswith("track_source_family:")
+                or str(d.get("decision_key") or "") == "series_presentation_choice"
+            )]
+            if relevant:
+                rows.append((series, relevant))
         print("\nSERIES PREFERENCES")
         if not rows:
-            print("  No remembered media-source preferences yet.")
+            print("  No remembered series preferences yet.")
             input("\nPress Return to go back: ")
             return 0
-        for idx, (series, audio) in enumerate(rows, start=1):
-            labels = []
-            for item in audio:
-                value = item.get("value") if isinstance(item.get("value"), dict) else {}
-                key = str(item.get("decision_key") or "")
-                role = key.split("audio_source_family:", 1)[-1]
-                lang = role.split(":", 1)[1] if ":" in role else role
-                labels.append(f"{LANG_DISPLAY.get(lang, lang)} → {value.get('label') or value.get('family_key') or 'saved source'}")
+        for idx, (series, decisions) in enumerate(rows, start=1):
+            labels = [_decision_preference_label(item) for item in decisions]
             print(f"  {idx} — {series['display_name']}   " + "; ".join(labels))
         print(f"  {len(rows)+1} — Back")
         raw = input("\nChoose a series: ").strip()
@@ -9320,26 +9594,28 @@ def series_preferences_menu() -> int:
             return 0
         if not (1 <= number <= len(rows)):
             continue
-        series, audio = rows[number-1]
+        series, decisions = rows[number-1]
         while True:
             print(f"\n{series['display_name']} — remembered preferences")
-            for i, item in enumerate(audio, start=1):
-                value = item.get("value") if isinstance(item.get("value"), dict) else {}
-                key = str(item.get("decision_key") or "")
-                role = key.split("audio_source_family:", 1)[-1]
-                lang = role.split(":", 1)[1] if ":" in role else role
-                print(f"  {i} — Forget {LANG_DISPLAY.get(lang, lang)} audio preference: {value.get('label') or value.get('family_key')}")
-            print(f"  {len(audio)+1} — Back")
+            for i, item in enumerate(decisions, start=1):
+                print(f"  {i} — Forget {_decision_preference_label(item)}")
+            print(f"  {len(decisions)+1} — Back")
             raw2 = input("Choose: ").strip()
             try:
                 number2 = int(raw2)
             except ValueError:
                 continue
-            if number2 == len(audio) + 1:
+            if number2 == len(decisions) + 1:
                 break
-            if 1 <= number2 <= len(audio):
-                item = audio[number2-1]
-                db.clear_user_decision(int(series["provider_series_id"]), str(item["decision_key"]))
+            if 1 <= number2 <= len(decisions):
+                item = decisions[number2-1]
+                key = str(item["decision_key"])
+                sid = int(series["provider_series_id"])
+                db.clear_user_decision(sid, key)
+                if key == "series_presentation_choice":
+                    # Remove the paired ordering preference too so the next
+                    # Japanese-series use genuinely asks again.
+                    db.clear_user_decision(sid, "series_name_preference")
                 print(green("✓ Preference forgotten. Kurina will ask again when that choice is needed."))
                 break
 
@@ -9391,10 +9667,14 @@ def settings_menu(script_dir: Path) -> int:
             print("Example default: Death Note s01e01 - Rebirth.mkv")
             print("Available placeholders: {show} {season:02d} {episode:02d} {absolute} {title}")
             preference = JapaneseNamePreference.parse(settings.get("japanese_series_name_preference"))
-            print(f"Japanese series titles: {preference.label}")
+            if bool(settings.get("japanese_series_name_prompt", True)):
+                japanese_behaviour = f"Ask once per series (Return defaults to {preference.label})"
+            else:
+                japanese_behaviour = f"Automatic: {preference.label}"
+            print(f"Japanese series titles: {japanese_behaviour}")
             print("  1 — Use Kurina default filename pattern")
             print("  2 — Enter custom filename pattern")
-            print("  3 — Japanese series title preference")
+            print("  3 — Japanese series title behaviour")
             print("  4 — Cancel")
             raw = input("Choose: ").strip()
             if raw == "1":
@@ -9413,18 +9693,25 @@ def settings_menu(script_dir: Path) -> int:
             elif raw == "3":
                 print("\nJapanese series presentation")
                 print("This affects the library-facing series name only; TVDB identity is unchanged.")
-                print("  1 — English first, Romaji fallback")
-                print("  2 — Romaji first, English fallback")
-                print("  3 — Cancel")
+                print("  1 — Ask me once per series when both titles are available")
+                print("  2 — Always prefer English, Romaji fallback")
+                print("  3 — Always prefer Romaji, English fallback")
+                print("  4 — Cancel")
                 pref_raw = input("Choose: ").strip()
                 if pref_raw == "1":
+                    settings["japanese_series_name_prompt"] = True
+                    save_user_settings(settings)
+                    print(green("✓ Kurina will ask once per Japanese series and remember the exact choice."))
+                elif pref_raw == "2":
+                    settings["japanese_series_name_prompt"] = False
                     settings["japanese_series_name_preference"] = JapaneseNamePreference.ENGLISH_THEN_ROMAJI.value
                     save_user_settings(settings)
-                    print(green("✓ Japanese series naming: English → Romaji."))
-                elif pref_raw == "2":
+                    print(green("✓ Japanese series naming: English → Romaji automatically."))
+                elif pref_raw == "3":
+                    settings["japanese_series_name_prompt"] = False
                     settings["japanese_series_name_preference"] = JapaneseNamePreference.ROMAJI_THEN_ENGLISH.value
                     save_user_settings(settings)
-                    print(green("✓ Japanese series naming: Romaji → English."))
+                    print(green("✓ Japanese series naming: Romaji → English automatically."))
             continue
         if choice == "4":
             series_preferences_menu()

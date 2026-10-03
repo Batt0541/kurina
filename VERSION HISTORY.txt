@@ -1,6 +1,17 @@
 KURINA — VERSION HISTORY (formerly Media Automator)
 =================================
 
+
+v0.7.1 — Decision Refresh
+- Japanese anime naming can now ask once per series when both trusted English and Romaji/local-identity names are available; the exact user choice is remembered independently from provider identity.
+- Default Japanese title behaviour for new installs is now “ask once per series”; Return uses the configured English→Romaji fallback. Automatic English-first and Romaji-first modes remain available.
+- Starting a Remux batch from the series origin (S01E01 / absolute episode 1) is now an editorial-baseline reset: previously remembered source choices are not silently reused when multiple viable tracks exist.
+- At a series-baseline reset, unique profile ranking no longer suppresses a user choice between multiple viable candidates; Kurina asks, then remembers the new source decision.
+- Subtitle source-family choices are now durable per series/role and can propagate across episodes even when track IDs differ.
+- Series Preferences now exposes remembered exact library-name choices, audio source families and subtitle source families, each of which can be forgotten explicitly.
+- Semantic facts remain automatic: restarting at episode 1 does not force a prompt when Kurina can establish that tracks serve different roles (for example full dialogue vs sparse signs/forced).
+- 144 automated tests passing; protected remux command builder, output validator and atomic processor remain hash-identical to v0.7.0.
+
 v0.7.0 — Foundation
 - Begins the strangler refactor around the validated v0.6 compatibility engine; this is deliberately not a ground-up rewrite.
 - Introduces explicit domain models/contracts for provider identity, provenance-rich evidence, English/Romaji presentation, core media models and managed-mutation safety.
