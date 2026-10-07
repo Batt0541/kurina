@@ -1,0 +1,40 @@
+KURINA v0.7.2 — BATCH INTEGRITY
+================================
+
+ROOT CAUSE
+----------
+Assessment Fix could rebuild plans after policy/ambiguity review, leave one or more plans in REVIEW, then process only READY/INCOMPLETE plans. The skipped REVIEW plan did not enter the Processing Log. Final selected-batch assessment then assessed only files that existed, so a selected episode could effectively disappear from the operation.
+
+CHANGES
+-------
+- Adds a first-class batch expectation/terminal-state domain model (`kurina/domain/batch.py`).
+- Every selected identified episode participates in an operation-level expected identity contract.
+- Closed-loop verification now compares expected selected SxxEyy identities against actual managed-output identities.
+- Assessment Fix fails closed if any selected plan is REVIEW; no partial safe subset is silently processed.
+- Assessment Actions suppresses partial preparation when blockers are known and provides a blocker view instead.
+- Adds `Batch Integrity.txt` to Remux and Assessment Fix reports.
+- Batch Integrity assigns every selected plan an explicit terminal disposition: SUCCESS, ALREADY_COMPLIANT, BLOCKED, FAILED, or reserved EXPLICITLY_EXCLUDED.
+- Processing/preservation failures explicitly mark remaining unprocessed plans as failed/not processed rather than leaving them unaccounted for.
+- Main Remux final verification receives the selected plan contract as well as ordinary assessment/naming checks.
+- Assessment Fix now uses the same closed-loop verification gate as main Remux before it can be called successful.
+- Runtime/app version reporting is aligned to 0.7.2.
+
+SAFETY
+------
+- No source/NAS mutation behaviour changed.
+- Protected `build_mkvmerge_command`, `validate_output`, and `process_plan` functions remain byte-for-byte/hash identical to v0.7.1.2.
+- Strict source policy remains fail-closed.
+- A blocked episode blocks the selected preparation instead of disappearing.
+
+REGRESSION COVERAGE
+-------------------
+- Missing expected S03E03 is a batch-integrity blocker even when neighbouring outputs exist.
+- Present S03E03 satisfies the expected identity contract.
+- Blocked batch reports terminal state for both the blocked episode and otherwise safe selected episodes.
+- Assessment Fix invokes no processing when one selected episode is REVIEW.
+- Closed-loop verification fails when expected selected media is absent even if ordinary assessment/naming checks are mocked clean.
+- Version metadata reports 0.7.2 consistently.
+
+TESTS
+-----
+163 automated tests pass before final packaged-copy validation.

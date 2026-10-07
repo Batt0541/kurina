@@ -212,3 +212,12 @@
 - A language-specific English endpoint that declares `slk` is rejected.
 - Legacy v0.6.2.6 profiles with an unproven Latin title are repaired.
 - Episode fallback ignores Slovak/French/etc. Latin translations when English is absent.
+## v0.7.2 — Batch Integrity
+
+Real-media acceptance must prove:
+- a selected REVIEW episode blocks Assessment Fix before any other selected episode is prepared;
+- `Batch Integrity.txt` names the blocked SxxEyy and exact reason;
+- a strict source-variant blocker (for example Bleach S08E05 with only `lost108 + modif`) cannot disappear from processing history;
+- if an accepted selected identity such as S03E03 is absent from managed output after processing, closed-loop verification fails and `REMUX SUCCESSFUL` is impossible;
+- a successful partial-folder operation is compared only with identities selected into that operation, not full-series completeness.
+

@@ -1,0 +1,36 @@
+KURINA v0.7.2 — VALIDATION
+==========================
+
+Automated regression suite: 163 tests — PASS
+Python compilation: PASS (40 Python files)
+Bundled profile JSON parse: PASS (11 profile files)
+RUN_KURINA.command shell syntax: PASS
+Domain/application runtime-dependency boundary: PASS
+ZIP integrity: PASS
+Fresh extracted packaged-copy regression suite: 163 tests — PASS
+Fresh extracted Python/profile validation: PASS
+Fresh extracted launcher shell syntax: PASS
+
+Protected processing core compared to v0.7.1.2 using SHA-256 of exact function source:
+- build_mkvmerge_command: IDENTICAL
+  c0ae67ead0069e6a8fd617fd01f4cba7316333a60b4a7f376f9df17bb61999e0
+- validate_output: IDENTICAL
+  91bc8abe8b18cdbe97ed26e7247b170bab0524a63eccc6f3a529037aa4384ce7
+- process_plan: IDENTICAL
+  cbbb1f43f475ec4378b09f0b7fc9f3658e4f4642a1bbe3fc2fa5697a6bce799c
+
+New v0.7.2 regressions include:
+- Missing selected S03E03 is a batch-integrity blocker even when neighbouring managed outputs exist.
+- Present selected S03E03 satisfies the operation-level expected identity contract.
+- A blocked batch assigns an explicit terminal state to both blocked and otherwise-safe selected plans.
+- Assessment Fix performs no media processing when one selected episode is REVIEW.
+- Closed-loop verification fails when an expected selected episode is absent even if ordinary assessment/naming checks are otherwise clean.
+- Runtime/package version reporting is aligned to 0.7.2.
+
+Behavioural invariants added in v0.7.2:
+- A selected episode may be BLOCKED but may never silently disappear.
+- Assessment Fix cannot silently process a safe subset while another selected episode is REVIEW.
+- Every completed selected operation writes Batch Integrity.txt with one explicit terminal disposition per plan.
+- REMUX SUCCESSFUL / ASSESSMENT FIX SUCCESSFUL requires the expected selected episode identities to be present in managed output.
+
+No source/NAS mutation policy changed. Protected media-processing core is identical to v0.7.1.2.

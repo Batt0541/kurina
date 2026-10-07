@@ -2,6 +2,14 @@ KURINA — VERSION HISTORY (formerly Media Automator)
 =================================
 
 
+v0.7.2 — Batch Integrity
+- Establishes the invariant that a selected episode may be blocked but may never silently disappear from an operation.
+- Adds batch-scoped expected episode identities and verifies them against actual managed output before success.
+- Assessment Fix now fails closed when any selected episode is REVIEW instead of silently processing a partial safe subset.
+- Adds per-operation `Batch Integrity.txt` with an explicit terminal disposition for every selected plan.
+- Main Remux and Assessment Fix share the strengthened closed-loop batch identity gate.
+- 163 automated tests passing before final packaged-copy validation; protected remux command builder, output validator and atomic processor remain unchanged from v0.7.1.2.
+
 v0.7.1.2 — Series Source Policy
 - Fixes the refresh boundary: “Reconfirm track/source choices” now applies to both main Remux and Assessment → Fix / remux-normalisation preparation.
 - Adds batch-level subtitle source-variant policy, so variants such as `lost108` and `lost108 + modif` can be compared even when they occur in different episodes.

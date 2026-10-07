@@ -1,85 +1,72 @@
-KURINA v0.7.1.2 — SERIES SOURCE POLICY
-=======================================
+KURINA v0.7.2 — BATCH INTEGRITY
+=================================
 
 Kurina is a macOS-first local media-library intelligence, quality and normalisation system.
 
-WHY v0.7.1.2
-------------
-The latest Bleach test exposed an important distinction between a SAVED USER PREFERENCE and a decision Kurina reached from MEDIA FACTS / PROFILE HEURISTICS.
+WHY v0.7.2
+----------
+Real-media Bleach testing exposed a remaining closed-loop gap. Kurina could identify a selected episode as REVIEW during Assessment → Fix, remove it from the processable target list, process the rest of the batch, and then assess only the files that happened to be produced. That made a selected episode capable of disappearing from the operation without a terminal reason.
 
-The report showed:
-  • Settings had no saved Bleach source preference — that was accurate.
-  • Assessment inferred `Français (ADN)` as signs/forced and `Français (lost108)` as full dialogue from subtitle-event density.
-  • The latest output was prepared through Assessment → Fix, not the main Remux workflow.
-  • Older Bleach episodes can contain `lost108 + modif` in place of plain `lost108`, so the two variants do not necessarily coexist inside one episode.
+The concrete examples were:
+  • S03E03 / absolute Episode 44 — disappeared from a later Assessment Fix operation without a persisted reason.
+  • S08E05 / absolute Episode 156 — correctly became REVIEW because strict Français (lost108) policy rejected the only available `lost108 + modif` variant, but the surrounding workflow made the missing output too easy to overlook.
 
-v0.7.1.1 could therefore miss the user's intended re-confirmation for two reasons: the Assessment Fix path did not consume the refresh request, and Kurina only understood ambiguity within one episode rather than across a series/batch.
+v0.7.2 establishes one non-negotiable invariant:
+
+    A selected episode may be blocked, but it may never silently disappear.
 
 WHAT CHANGED
 ------------
-• RECONFIRM NOW APPLIES TO BOTH PREPARATION PATHS
-  Settings → Series Preferences → Reconfirm track/source choices is consumed by:
-    - Remux
-    - Assessment → Fix / remux-normalisation
+• BATCH IDENTITY CONTRACT
+  Every identified episode accepted into a Remux or Assessment Fix operation becomes an expected episode identity for that operation. Final verification compares the expected SxxEyy set against the actual managed-output SxxEyy set.
 
-• SERIES/BATCH SOURCE-VARIANT REVIEW
-  Kurina now recognises that:
-      Français (lost108)
-      Français (lost108 + modif)
-  are variants of the same source lineage for the same semantic role.
+• FAIL-CLOSED ASSESSMENT FIX
+  Assessment → Fix no longer processes the safe subset when another selected episode is REVIEW. The entire selected preparation is withheld until the blocker is resolved.
 
-  They can be surfaced as one editorial choice even when they occur in different episodes.
+• TERMINAL STATE FOR EVERY SELECTED PLAN
+  Every selected plan is reported as one of:
+      SUCCESS
+      ALREADY_COMPLIANT
+      BLOCKED
+      FAILED
+      EXPLICITLY_EXCLUDED (reserved for a future explicit exclusion workflow)
+  There is no silent/dropped state.
 
-• KNOWN FUTURE VARIANTS CAN BE REVIEWED EARLY
-  If the selected early Bleach batch contains plain `lost108` but the Bleach profile knows a `lost108 + modif` sibling variant, baseline review can still show both:
+• BATCH INTEGRITY REPORT
+  Every Remux / Assessment Fix operation writes `Batch Integrity.txt` beside its processing reports. A blocked batch records the exact episode and reason even when no media processing begins.
 
-      1 — Français (lost108) · present in this batch
-      2 — lost108 + modif · known series/profile variant · not present in this selected batch
+• CLOSED-LOOP SUCCESS GATE STRENGTHENED
+  Post-processing assessment still checks content, selection safety, normalisation, naming and unexpected media. v0.7.2 additionally requires every expected selected episode identity to exist in managed output before success can be certified.
 
-  The profile only supplies evidence that the variant exists. It does NOT become a user preference until you choose it.
+• ASSESSMENT UX
+  Assessment Actions no longer offers a misleading partial “Remux / normalise N episodes” action when another selected episode is already REVIEW. It surfaces “Show preparation blockers” instead.
 
-• STRICT VS FALLBACK POLICY
-  After choosing the preferred variant, Kurina asks what to do when it is missing:
+EXAMPLE
+-------
+If 59 selected Bleach episodes contain one strict-policy blocker:
 
-      1 — Stop / review that episode rather than silently use another variant
-      2 — Allow another compatible variant of the same source lineage
+    Expected selected episodes: 59
+    Processable:                58
+    REVIEW:                      1
 
-  Choosing plain `lost108` + STRICT means a later episode containing only `lost108 + modif` becomes REVIEW. Kurina will not silently keep the modified track just because it is the only full-French candidate.
+Kurina now stops before processing:
 
-• PREFERENCE IS NOW VISIBLE
-  Once chosen, Settings → Series Preferences can show something such as:
+    ⚠ ASSESSMENT FIX BLOCKED
+    S08E05 — preferred Français (lost108) unavailable;
+              only Français (lost108 + modif) is available.
 
-      Français full subtitles variant → Français (lost108) · strict
+It will not silently prepare the other 58 and call that operation complete.
 
-  This resolves the confusing state where a track outcome existed but no explicit saved decision appeared in Settings.
+If a processing/runtime failure causes S03E03 to be absent after a batch, final verification reports:
 
-• BLEACH LEGACY HEURISTIC CORRECTED
-  The bundled Bleach profile no longer rewards `lost108 + modif`. Plain `lost108` is mildly preferred and the modified variant is negatively ranked. Explicit user policy still outranks both.
+    Expected episode is missing from managed output:
+    S03E03 — Ishida, Limits of Power!
 
-FACTS ARE STILL NOT PREFERENCES
--------------------------------
-Kurina should not ask you to choose between tracks that strong evidence says serve different jobs.
-
-Example:
-  Français (ADN)      → sparse signs/forced
-  Français (lost108)  → full dialogue
-
-Those can both be useful and are not inherently mutually exclusive.
-
-The new variant policy handles choices such as:
-  lost108  VS  lost108 + modif
-when they compete for the SAME role.
+and REMUX SUCCESSFUL is impossible.
 
 FOUNDATION STATUS
 -----------------
-v0.7.1.2 continues the v0.7 strangler refactor. `kurina/engine/runtime.py` remains the compatibility engine while validated media behaviour is progressively extracted behind explicit identity/policy/safety contracts.
-
-See:
-  Docs/FOUNDATION AUDIT v0.7.0.md
-  Docs/ARCHITECTURE.md
-  Docs/TEST PLAN.md
-  Docs/VALIDATION v0.7.1.2.txt
-  Changelogs/CHANGELOG v0.7.1.2.txt
+v0.7.2 continues the v0.7 strangler refactor. The new pure `kurina/domain/batch.py` owns batch expectations and terminal-state vocabulary; the compatibility runtime wires those invariants into the validated media workflows.
 
 SAFETY INVARIANTS
 -----------------
@@ -90,21 +77,12 @@ SAFETY INVARIANTS
 5. Stable provider identity survives presentation/order changes.
 6. Library filenames remain portable across macOS + SMB/Windows.
 7. Durable processing provenance survives output moves/deletion.
-8. `REMUX SUCCESSFUL` requires fresh post-remux verification.
+8. REMUX SUCCESSFUL requires fresh post-remux verification.
 9. Persisted preferences are user policy, not provider identity or media fact.
 10. A strict user source policy outranks profile heuristics and fails closed when unavailable.
-
-RECOMMENDED BLEACH ACCEPTANCE TEST
-----------------------------------
-1. Settings → Series Preferences → Bleach.
-2. Choose “Reconfirm track/source choices on next media preparation”.
-3. Use either Remux OR Assessment → Fix on the Bleach batch.
-4. Confirm the SERIES BASELINE banner appears.
-5. For the lost108 source lineage, choose plain `Français (lost108)`.
-6. Choose STRICT: stop/review when that preferred variant is unavailable.
-7. Return to Series Preferences and confirm the new Français full-subtitle variant decision is visible.
-8. A future episode containing only `lost108 + modif` should become REVIEW rather than silently use it.
+11. Every selected episode reaches an explicit terminal state.
+12. Final success requires the selected batch's expected episode identities to exist in managed output.
 
 TEST STATUS
 -----------
-157 automated tests pass before packaging validation. Protected media-processing core is unchanged from v0.7.1.1.
+163 automated tests pass before packaging validation. Protected media-processing core remains hash-identical to v0.7.1.2.

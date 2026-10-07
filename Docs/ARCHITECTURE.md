@@ -190,3 +190,9 @@ A partial Remux batch is additive at season scope. The replacement unit is one c
 ## Presentation language provenance (v0.6.2.7)
 
 Latin script is not equivalent to romaji. For Japanese series, presentation identity is accepted only when its provenance is known: explicit English, a trusted local identity hint used to resolve the series, or Japanese-tagged Latin/romaji metadata. Generated profiles persist this provenance so future runs can distinguish a trusted title from an arbitrary localisation.
+## v0.7.2 batch integrity contract
+
+`kurina/domain/batch.py` introduces an operation-level identity contract. A selected episodic preparation has a finite expected set of episode identities and each selected plan must reach an explicit terminal state. Workflow code may block an episode, but may not omit it from reporting or certify success by assessing only files that happened to be produced.
+
+The compatibility runtime currently wires this contract into Remux and Assessment Fix. The long-term application layer should own this orchestration directly as more behaviour is extracted from `runtime.py`.
+

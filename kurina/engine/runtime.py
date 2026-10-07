@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kurina v0.7.1
+"""Kurina v0.7.2
 
 Conservative MKV normaliser for macOS + MKVToolNix.
 
@@ -52,6 +52,12 @@ from kurina.application.series import (
 )
 from kurina.domain.identity import EvidenceKind, SeriesIdentityHint
 from kurina.domain.media import EpisodeIdentity, EpisodePlan, ExpectedEpisode, TitleDB, Track
+from kurina.domain.batch import (
+    BatchExpectation,
+    EpisodeTerminalState,
+    expectations_from_plans,
+    missing_expectations,
+)
 from kurina.domain.presentation import (
     JapaneseNamePreference,
     choose_series_presentation,
@@ -83,7 +89,7 @@ from kurina.domain.recovery import (
 )
 
 APP_NAME = "Kurina"
-APP_VERSION = "0.7.1"
+APP_VERSION = "0.7.2"
 LEGACY_APP_NAME = "Media Automator"
 
 MKVMERGE_CANDIDATES = [
@@ -8118,6 +8124,172 @@ def repair_managed_output_naming(
     return success, failures
 
 
+
+
+def _unique_batch_expectations(plans: Iterable[EpisodePlan]) -> List[BatchExpectation]:
+    """Return one expected identity per selected episode, preserving first-seen order.
+
+    Multiple plan objects can legitimately refer to one episode while Kurina is
+    comparing an existing library copy with a raw source. Duplicate-source safety
+    is handled earlier; the post-operation identity contract is episode-based.
+    """
+    unique: List[BatchExpectation] = []
+    seen: set[Tuple[int, int]] = set()
+    for item in expectations_from_plans(plans):
+        if item.pair in seen:
+            continue
+        seen.add(item.pair)
+        unique.append(item)
+    return unique
+
+
+def _managed_output_episode_pairs(output_root: Path) -> set[Tuple[int, int]]:
+    pairs: set[Tuple[int, int]] = set()
+    for path in _managed_output_media_files(output_root):
+        pair = extract_season_episode(path.name, source_folder_season(path))
+        if pair is not None:
+            pairs.add((int(pair[0]), int(pair[1])))
+    return pairs
+
+
+def batch_output_identity_blockers(plans: Iterable[EpisodePlan], output_root: Path) -> List[str]:
+    """Verify the managed result contains every episode accepted by this operation.
+
+    This is deliberately batch-scoped rather than full-series completeness. A
+    user may prepare only one season/folder, but every identified episode Kurina
+    accepted from that selected operation must still be represented in managed
+    output before the operation can be certified successful.
+    """
+    plan_list = list(plans)
+    unresolved = [p for p in plan_list if p.identity.season is None or p.identity.episode is None]
+    blockers: List[str] = []
+    if unresolved:
+        blockers.append(
+            f"Selected operation contains {len(unresolved)} episode candidate(s) without a resolved SxxEyy identity"
+        )
+
+    expectations = _unique_batch_expectations(plan_list)
+    if not expectations:
+        blockers.append("Selected operation established no expected episode identities")
+        return blockers
+
+    actual_pairs = _managed_output_episode_pairs(output_root)
+    missing = missing_expectations(expectations, actual_pairs)
+    for item in missing:
+        label = f"{item.code} — {item.title}" if item.title else item.code
+        blockers.append(f"Expected episode is missing from managed output: {label}")
+    return blockers
+
+
+def _plan_terminal_reason(plan: EpisodePlan) -> str:
+    if plan.reviews or plan.metadata_issues:
+        messages = [*plan.reviews, *plan.metadata_issues]
+        return "; ".join(str(x) for x in messages if str(x).strip()) or "human/source review required"
+    if plan.processed_reason:
+        return plan.processed_reason
+    if plan.done_reason:
+        return plan.done_reason
+    if plan.incomplete:
+        return "; ".join(plan.incomplete)
+    return ""
+
+
+def write_batch_integrity_report(
+    path: Path,
+    plans: Iterable[EpisodePlan],
+    *,
+    process_results: Optional[Dict[str, Tuple[bool, str]]] = None,
+    batch_blocked: bool = False,
+    verification_clean: Optional[bool] = None,
+    integrity_blockers: Optional[List[str]] = None,
+) -> None:
+    """Persist one terminal disposition for every episode plan in an operation.
+
+    `process_results` is keyed by the exact source path string and contains
+    (success, reason).  When a whole batch is withheld because any episode is
+    REVIEW, otherwise processable episodes are explicitly recorded as BLOCKED
+    rather than disappearing from the report.
+    """
+    process_results = process_results or {}
+    integrity_blockers = list(integrity_blockers or [])
+    plan_list = list(plans)
+    lines = [
+        f"{APP_NAME} v{APP_VERSION} — Batch Integrity",
+        f"Generated: {datetime.now().isoformat(timespec='seconds')}",
+        "Invariant: every selected episode must reach an explicit terminal state.",
+        "",
+    ]
+
+    counts = {state.value: 0 for state in EpisodeTerminalState}
+    rows: List[Tuple[EpisodeTerminalState, EpisodePlan, str]] = []
+    for plan in plan_list:
+        source_key = str(plan.source)
+        if plan.status == "REVIEW":
+            state = EpisodeTerminalState.BLOCKED
+            reason = _plan_terminal_reason(plan)
+        elif plan.status in {"PROCESSED", "DONE"}:
+            state = EpisodeTerminalState.ALREADY_COMPLIANT
+            reason = _plan_terminal_reason(plan) or "already present/compliant"
+        elif batch_blocked:
+            state = EpisodeTerminalState.BLOCKED
+            reason = "Batch withheld because another selected episode requires review"
+        elif source_key in process_results:
+            ok, result_reason = process_results[source_key]
+            state = EpisodeTerminalState.SUCCESS if ok else EpisodeTerminalState.FAILED
+            reason = result_reason or ("validated managed output created" if ok else "processing failed")
+        else:
+            state = EpisodeTerminalState.FAILED
+            reason = "Operation ended before this accepted episode reached a terminal processing result"
+        counts[state.value] += 1
+        rows.append((state, plan, reason))
+
+    if batch_blocked:
+        verdict = "BLOCKED"
+    elif verification_clean is False or integrity_blockers or counts[EpisodeTerminalState.FAILED.value]:
+        verdict = "NEEDS ATTENTION"
+    else:
+        verdict = "SUCCESS"
+
+    lines.extend([
+        f"Batch verdict: {verdict}",
+        f"Selected plan entries: {len(plan_list)}",
+        f"SUCCESS: {counts[EpisodeTerminalState.SUCCESS.value]}",
+        f"ALREADY COMPLIANT: {counts[EpisodeTerminalState.ALREADY_COMPLIANT.value]}",
+        f"BLOCKED: {counts[EpisodeTerminalState.BLOCKED.value]}",
+        f"FAILED: {counts[EpisodeTerminalState.FAILED.value]}",
+        f"EXPLICITLY EXCLUDED: {counts[EpisodeTerminalState.EXPLICITLY_EXCLUDED.value]}",
+        "",
+    ])
+    if integrity_blockers:
+        lines.append("BATCH-LEVEL INTEGRITY BLOCKERS")
+        for item in integrity_blockers:
+            lines.append(f"  ⚠ {item}")
+        lines.append("")
+
+    for state, plan, reason in rows:
+        lines.append(f"[{state.value}] {episode_label(plan)}")
+        lines.append(f"  Source: {plan.source}")
+        if plan.output is not None:
+            lines.append(f"  Expected output: {plan.output}")
+        if reason:
+            lines.append(f"  Reason: {reason}")
+        lines.append("")
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+
+
+def print_batch_blocked(plans: Iterable[EpisodePlan], *, context: str = "batch") -> None:
+    blocked = [p for p in plans if p.status == "REVIEW"]
+    if not blocked:
+        return
+    print(red(f"\n⚠ {context.upper()} BLOCKED — {len(blocked)} selected episode(s) require review"))
+    print("Kurina will not silently prepare a partial subset of this operation.")
+    for plan in blocked[:20]:
+        print(red(f"  ⚠ {episode_label(plan)} — {_plan_terminal_reason(plan)}"))
+    if len(blocked) > 20:
+        print(red(f"  ...and {len(blocked) - 20} more"))
+
 def _closed_loop_assessment_blockers(
     script_dir: Path,
     profile: dict,
@@ -8176,8 +8348,15 @@ def closed_loop_remux_verification(
     profile: dict,
     titles: TitleDB,
     manifest: dict,
+    expected_plans: Optional[Iterable[EpisodePlan]] = None,
 ) -> bool:
-    """Assess → repair deterministic naming → reassess → gate REMUX success."""
+    """Assess → repair deterministic naming → reassess → gate operation success.
+
+    When expected_plans is supplied, success additionally requires every episode
+    identity accepted into the selected operation to exist in managed output.
+    This closes the historical gap where assessing only files that happened to
+    be produced could overlook a silently missing selected episode.
+    """
     verification_started = datetime.now().isoformat(timespec="seconds")
     print("\nVERIFYING KURINA OUTPUT")
     print("Kurina is assessing the managed remux result before it can be declared successful.")
@@ -8206,6 +8385,8 @@ def closed_loop_remux_verification(
         script_dir, profile, output_root, verification_started
     )
     blockers.extend(assessment_blockers)
+    if expected_plans is not None:
+        blockers.extend(batch_output_identity_blockers(list(expected_plans), output_root))
     if known_limitations:
         print(orange(
             f"◐ Final assessment retains {known_limitations} known pre-flight content limitation(s) "
@@ -8287,6 +8468,13 @@ def _fix_assessment_naming_rows(rows: List[dict], profile: dict, network: Option
 
 
 def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: List[dict], mkvmerge: str, titles: TitleDB) -> int:
+    """Prepare assessment fixes as one integrity-checked batch.
+
+    v0.7.2 invariant: a selected episode may be blocked, but it may never vanish
+    from the operation.  If any candidate becomes REVIEW after policy refresh or
+    ambiguity resolution, the whole preparation batch is withheld and every
+    episode receives an explicit terminal disposition report.
+    """
     plans: List[EpisodePlan] = []
     for row in episode_rows:
         if row.get("presence") != "PRESENT" or row.get("quality_control") == "PASS" or _episode_row_is_naming_only(row):
@@ -8323,18 +8511,50 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
     resolve_batch_ambiguities(plans, profile, reuse_saved_preferences=not baseline_choice_review)
     if baseline_choice_review and variant_review_complete and not any(p.ambiguities for p in plans):
         _clear_track_decision_refresh(profile)
+
+    output_root = resolve_output_root(plans[0].source.parent, profile)
+    report_dir = processing_reports_dir(profile)
+    report_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    fix_dir = report_dir / f"Assessment Fix — {stamp}"
+    fix_dir.mkdir(parents=True, exist_ok=True)
+    log_path = fix_dir / "Processing Log.txt"
+    integrity_path = fix_dir / "Batch Integrity.txt"
+
     blocked = [p for p in plans if p.status == "REVIEW"]
     targets = [p for p in plans if p.status in {"READY", "INCOMPLETE"}]
     if blocked:
-        print(orange(f"◐ {len(blocked)} episode(s) still require human/source review and will not be processed."))
-    if not targets:
+        print_batch_blocked(plans, context="assessment fix")
+        write_batch_integrity_report(integrity_path, plans, batch_blocked=True)
+        with log_path.open("w", encoding="utf-8") as lf:
+            lf.write("BATCH BLOCKED — no media was processed.\n")
+            lf.write("Kurina will not silently prepare a partial subset when a selected episode requires review.\n\n")
+            for plan in blocked:
+                lf.write(f"BLOCKED: {episode_label(plan)} — {_plan_terminal_reason(plan)}\n")
+        print(f"Batch integrity report: {integrity_path}")
+        try:
+            from kurina.storage.database import default_database
+            default_database().record_action(
+                os.environ.get("KURINA_SESSION_ID"),
+                "remux",
+                f"Assessment Fix blocked by {len(blocked)} episode(s) requiring review",
+                "blocked",
+                {"output_root": str(output_root), "integrity_report": str(integrity_path)},
+            )
+        except Exception:
+            pass
         return 0
-    print(f"\nKurina will remux/normalise {len(targets)} episode(s) into: {resolve_output_root(plans[0].source.parent, profile)}")
+
+    if not targets:
+        write_batch_integrity_report(integrity_path, plans, verification_clean=True)
+        print("No track/content normalisation fixes remain after review.")
+        return 0
+
+    print(f"\nKurina will remux/normalise {len(targets)} episode(s) into: {output_root}")
     if input("Type REMUX to continue: ").strip() != "REMUX":
         print("Cancelled. Existing library files were left untouched.")
         return 0
 
-    output_root = resolve_output_root(plans[0].source.parent, profile)
     manifest = load_manifest(output_root, profile)
     collisions = []
     for plan in targets:
@@ -8345,21 +8565,30 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
         print(red("\n⚠ Managed-output identity collision detected. Nothing will be replaced."))
         for plan, reason in collisions[:10]:
             print(red(f"  ⚠ {episode_label(plan)} — {reason}"))
+        collision_sources = {str(plan.source): reason for plan, reason in collisions}
+        process_results = {
+            str(plan.source): (False, collision_sources.get(str(plan.source), "Batch blocked by managed-output identity collision"))
+            for plan in targets
+        }
+        write_batch_integrity_report(
+            integrity_path, plans, process_results=process_results,
+            verification_clean=False,
+            integrity_blockers=[reason for _plan, reason in collisions],
+        )
+        print(f"Batch integrity report: {integrity_path}")
         return 0
+
     preserved_before = managed_output_snapshot(output_root)
-    report_dir = processing_reports_dir(profile)
-    report_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    fix_dir = report_dir / f"Assessment Fix — {stamp}"
-    fix_dir.mkdir(parents=True, exist_ok=True)
-    log_path = fix_dir / "Processing Log.txt"
     success = 0
+    process_results: Dict[str, Tuple[bool, str]] = {}
+    preservation_failure = False
     with log_path.open("w", encoding="utf-8") as lf:
         def log(msg: str) -> None:
             print(msg)
             lf.write(msg + "\n")
             lf.flush()
-        for plan in targets:
+
+        for index, plan in enumerate(targets):
             action = "replace" if plan.output and plan.output.exists() else "skip"
             try:
                 if plan.copy_only:
@@ -8367,31 +8596,76 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
                 else:
                     assert_plan_destination_is_managed(plan, output_root, action)
                     ok = process_plan(mkvmerge, plan, profile, log, output_root=output_root, manifest=manifest, conflict_action=action)
+                process_results[str(plan.source)] = (
+                    bool(ok),
+                    "validated managed output created" if ok else "media processing/validation did not complete successfully",
+                )
                 if ok:
                     success += 1
                 missing_siblings = missing_preserved_outputs(
                     preserved_before, [p.output for p in targets if p.output is not None]
                 )
                 if missing_siblings:
+                    preservation_failure = True
                     log("CRITICAL OUTPUT PRESERVATION FAILURE: a pre-existing managed episode disappeared.")
                     for missing in missing_siblings[:10]:
                         log(f"  - {missing}")
                     log("Batch stopped immediately. Existing sibling episodes must never be removed by a partial batch.")
+                    for remaining in targets[index + 1:]:
+                        process_results[str(remaining.source)] = (
+                            False,
+                            "not processed because the batch stopped after an output-preservation failure",
+                        )
                     break
             except Exception as exc:
-                log(f"FAILED INTERNAL ERROR: {type(exc).__name__}: {exc}")
+                message = f"FAILED INTERNAL ERROR: {type(exc).__name__}: {exc}"
+                process_results[str(plan.source)] = (False, message)
+                log(message)
+
+    processing_complete = success == len(targets) and not preservation_failure
     print(f"Remuxed/normalised {success}/{len(targets)} media file(s). Log: {log_path}")
+
+    verification_clean = False
     if success:
-        print("\nVERIFYING KURINA OUTPUT")
-        print("Kurina is checking the managed output automatically; there is no need to reassess the unchanged source.")
-        assess_existing_library(script_dir, library_root=output_root, scope_choice="batch", post_actions=False)
+        try:
+            verification_clean = closed_loop_remux_verification(
+                script_dir, output_root, profile, titles, manifest, expected_plans=plans
+            )
+        except Exception as exc:
+            print(red(f"\n⚠ MANAGED OUTPUT VERIFICATION ERROR: {type(exc).__name__}: {exc}"))
+            verification_clean = False
+
+    identity_blockers = batch_output_identity_blockers(plans, output_root) if success else []
+    write_batch_integrity_report(
+        integrity_path,
+        plans,
+        process_results=process_results,
+        verification_clean=verification_clean,
+        integrity_blockers=identity_blockers,
+    )
+
+    final_success = processing_complete and verification_clean
     try:
         from kurina.storage.database import default_database
-        default_database().record_action(os.environ.get("KURINA_SESSION_ID"), "remux", f"Remuxed/normalised {success}/{len(targets)} episode(s)", "complete" if success == len(targets) else "partial", {"output_root": str(output_root)})
+        default_database().record_action(
+            os.environ.get("KURINA_SESSION_ID"),
+            "remux",
+            f"Assessment Fix processed {success}/{len(targets)} episode(s); closed-loop verification {'passed' if verification_clean else 'failed'}",
+            "complete" if final_success else "partial",
+            {"output_root": str(output_root), "verification_clean": verification_clean, "integrity_report": str(integrity_path)},
+        )
     except Exception:
         pass
-    return success
 
+    if final_success:
+        print(green("\n✓ ASSESSMENT FIX SUCCESSFUL — every selected episode reached a verified terminal state."))
+    else:
+        print(red("\n⚠ ASSESSMENT FIX NEEDS ATTENTION — Kurina has not certified this batch as complete."))
+        if identity_blockers:
+            for item in identity_blockers[:20]:
+                print(red(f"  ⚠ {item}"))
+    print(f"Batch integrity report: {integrity_path}")
+    return success
 
 def assessment_post_actions(*, script_dir: Path, profile: dict, library_root: Path,
                             network: Optional[Tuple[str, str]], episode_rows: List[dict],
@@ -8405,6 +8679,7 @@ def assessment_post_actions(*, script_dir: Path, profile: dict, library_root: Pa
         naming_only = [r for r in needs_work if _episode_row_is_naming_only(r)]
         ambiguity_plans: List[EpisodePlan] = []
         preparable_plans: List[EpisodePlan] = []
+        blocked_preparation_plans: List[EpisodePlan] = []
         for row in episode_rows:
             if row.get("presence") != "PRESENT" or _episode_row_is_naming_only(row):
                 continue
@@ -8418,6 +8693,8 @@ def assessment_post_actions(*, script_dir: Path, profile: dict, library_root: Pa
                 ambiguity_plans.append(plan)
             if plan.status in {"READY", "INCOMPLETE"}:
                 preparable_plans.append(plan)
+            elif plan.status == "REVIEW":
+                blocked_preparation_plans.append(plan)
         healthy = not missing_pairs and not needs_work and not critical and not extra_review
 
         print("\nASSESSMENT ACTIONS")
@@ -8434,9 +8711,13 @@ def assessment_post_actions(*, script_dir: Path, profile: dict, library_root: Pa
             if ambiguity_plans:
                 count = sum(len(p.ambiguities) for p in ambiguity_plans)
                 actions.append(("ambiguity", f"Resolve track ambiguity ({count} decision pattern(s) pending)"))
-            # Preparation is only offered once the relevant plans are actually safe.
-            if preparable_plans:
+            # v0.7.2 batch-integrity rule: do not offer a partial preparation when
+            # another selected episode is already known to be REVIEW. A blocked
+            # episode may stop the batch, but it may never silently disappear.
+            if preparable_plans and not blocked_preparation_plans:
                 actions.append(("prepare", f"Remux / normalise {len(preparable_plans)} episode(s) to Kurina Output"))
+            elif preparable_plans and blocked_preparation_plans:
+                actions.append(("blockers", f"Show preparation blockers ({len(blocked_preparation_plans)} episode(s))"))
             actions.append(("report", "Show assessment report"))
             manual_recheck_useful = naming_action_done or bool(critical) or bool(extra_review)
             if manual_recheck_useful:
@@ -8455,6 +8736,10 @@ def assessment_post_actions(*, script_dir: Path, profile: dict, library_root: Pa
             print("Invalid selection.")
             continue
 
+        if key == "blockers":
+            print_batch_blocked(blocked_preparation_plans, context="assessment preparation")
+            print("Resolve the listed issue(s), change the relevant series/source policy, or obtain a better source before preparing this selected batch.")
+            continue
         if key == "report":
             _open_file(report)
             print(f"Report opened: {report}")
@@ -9718,6 +10003,7 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
     report_dir = processing_reports_dir(profile)
     report_dir.mkdir(parents=True, exist_ok=True)
     combined_report, stamp = report_all(report_dir, plans, profile, input_root, output_root)
+    integrity_report_path = report_dir / f"Remux — {stamp}" / "Batch Integrity.txt"
 
     print("\n" + "-" * 74)
     print("REMUX PRE-FLIGHT")
@@ -9730,19 +10016,17 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
     print("-" * 74)
 
     if reviews:
-        print(red("\n⚠ Batch not started."))
-        print("Kurina only starts this purpose-driven batch when every unprocessed episode is safe.")
-        for plan in reviews[:12]:
-            issues = [*plan.reviews, *plan.metadata_issues]
-            print(f"  ⚠ {episode_label(plan)} — {'; '.join(issues) or 'review required'}")
-        if len(reviews) > 12:
-            print(f"  ...and {len(reviews)-12} more")
+        print_batch_blocked(plans, context="remux")
+        write_batch_integrity_report(integrity_report_path, plans, batch_blocked=True)
         print("Resolve the remaining issue(s) or obtain a better source, then run Remux again. Nothing was remuxed.")
+        print(f"Batch integrity report: {integrity_report_path}")
         return 0
 
     targets = ready + incomplete
     if not targets:
+        write_batch_integrity_report(integrity_report_path, plans, verification_clean=True)
         print(green("\n✓ Nothing needs remuxing. Every detected episode is already prepared/compliant."))
+        print(f"Batch integrity report: {integrity_report_path}")
         return 0
 
     if incomplete:
@@ -9777,6 +10061,8 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
 
     process_log_path = report_dir / f"Remux — {stamp}" / "Processing Log.txt"
     success = 0
+    process_results: Dict[str, Tuple[bool, str]] = {}
+    preservation_failure = False
     with process_log_path.open("w", encoding="utf-8") as lf:
         def log(msg: str) -> None:
             print(msg)
@@ -9791,25 +10077,37 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
                 else:
                     assert_plan_destination_is_managed(plan, output_root, action)
                     ok = process_plan(mkvmerge, plan, profile, log, output_root=output_root, manifest=manifest, conflict_action=action)
+                process_results[str(plan.source)] = (
+                    bool(ok),
+                    "validated managed output created" if ok else "media processing/validation did not complete successfully",
+                )
                 if ok:
                     success += 1
                 missing_siblings = missing_preserved_outputs(
                     preserved_before, [p.output for p in targets if p.output is not None]
                 )
                 if missing_siblings:
+                    preservation_failure = True
                     log("CRITICAL OUTPUT PRESERVATION FAILURE: a pre-existing managed episode disappeared.")
                     for missing in missing_siblings[:10]:
                         log(f"  - {missing}")
                     log("Batch stopped immediately. Existing sibling episodes must never be removed by a partial batch.")
+                    for remaining in targets[idx:]:
+                        process_results[str(remaining.source)] = (
+                            False,
+                            "not processed because the batch stopped after an output-preservation failure",
+                        )
                     break
             except Exception as exc:
-                log(f"FAILED INTERNAL ERROR: {type(exc).__name__}: {exc}")
+                message = f"FAILED INTERNAL ERROR: {type(exc).__name__}: {exc}"
+                process_results[str(plan.source)] = (False, message)
+                log(message)
                 log("  Source was not modified.")
         log(f"\nDONE: {success}/{len(targets)} processed successfully.")
         log(f"Processing log: {process_log_path}")
         log(f"Central manifest: {manifest_path(output_root)}")
 
-    processing_complete = success == len(targets)
+    processing_complete = success == len(targets) and not preservation_failure
     print("\n" + (
         green(f"✓ REMUX PHASE COMPLETE: {success}/{len(targets)} outputs passed media validation")
         if processing_complete
@@ -9821,11 +10119,20 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
     if success:
         try:
             verification_clean = closed_loop_remux_verification(
-                script_dir, output_root, profile, titles, manifest
+                script_dir, output_root, profile, titles, manifest, expected_plans=plans
             )
         except Exception as exc:
             print(red(f"\n⚠ MANAGED OUTPUT VERIFICATION ERROR: {type(exc).__name__}: {exc}"))
             verification_clean = False
+
+    identity_blockers = batch_output_identity_blockers(plans, output_root) if success else []
+    write_batch_integrity_report(
+        integrity_report_path,
+        plans,
+        process_results=process_results,
+        verification_clean=verification_clean,
+        integrity_blockers=identity_blockers,
+    )
 
     final_success = processing_complete and verification_clean
     try:
@@ -9835,7 +10142,7 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
             "remux",
             f"Remux processed {success}/{len(targets)} episode(s); closed-loop verification {'passed' if verification_clean else 'failed'}",
             "complete" if final_success else "partial",
-            {"output_root": str(output_root), "verification_clean": verification_clean},
+            {"output_root": str(output_root), "verification_clean": verification_clean, "integrity_report": str(integrity_report_path)},
         )
     except Exception:
         pass
@@ -9855,6 +10162,7 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
             print(red("⚠ Managed-output verification did not reach a clean final state."))
         print("Kurina has deliberately NOT declared this batch successful.")
         print("=" * 74)
+    print(f"Batch integrity report: {integrity_report_path}")
     return 0
 
 
