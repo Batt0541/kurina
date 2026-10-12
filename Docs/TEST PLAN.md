@@ -221,3 +221,50 @@ Real-media acceptance must prove:
 - if an accepted selected identity such as S03E03 is absent from managed output after processing, closed-loop verification fails and `REMUX SUCCESSFUL` is impossible;
 - a successful partial-folder operation is compared only with identities selected into that operation, not full-series completeness.
 
+
+## v0.8.0 — Evidence, Confidence & Resolution Foundation
+
+### Automated / invariant coverage
+
+- Resolved `Dragon Ball GT/01.mkv ... 64.mkv` numeric-only sources infer absolute episode numbering and map through provider metadata.
+- Numeric-only files under a structural `Season 03` folder infer S03E01/S03E02 etc.
+- Localised structural season labels such as `Saison 4` constrain numeric numbering correctly.
+- Numeric partial batches do not need to begin at 1 or be contiguous.
+- A numeric value outside the active provider map blocks that affected identity with a specific red flag and remedy; valid identities remain resolvable.
+- Duplicate numeric claims in the same structural context block rather than silently selecting one.
+- Existing explicit episode identity remains valid without requiring numeric-batch inference.
+- Positive embedded title evidence for another configured series raises a structured blocker.
+- Absence of the current show name in an embedded title does not create a false conflict.
+- A unique but weak hypothesis is not automatically promoted to AUTO simply because it is the only candidate.
+- Repeated structured blockers are grouped once with affected scope and an actionable `How to unblock` explanation.
+- Domain/application architecture remains independent from the compatibility runtime effects boundary.
+- Protected MKVToolNix command construction, validation and atomic processing hashes remain unchanged.
+
+### Real-media acceptance — Dragon Ball GT
+
+Using the source that previously produced 64 unidentified files:
+
+```text
+Dragon Ball GT/
+  01.mkv
+  02.mkv
+  ...
+  64.mkv
+```
+
+Expected:
+
+1. Series remains Dragon Ball GT / TVDB 79275.
+2. Kurina reports a numeric-only batch baseline of absolute numbering.
+3. 01..64 receive episode identities instead of generic unidentified-file REVIEW states.
+4. Provider contradictions, if any, are shown as red flags with remedies rather than opaque failure.
+5. Once Episode 1 is established, existing series-baseline source review may ask for competing Dragon Ball GT English audio/subtitle editorial preferences.
+6. Source remains immutable and final success still requires v0.7.2 expected-vs-actual batch integrity.
+
+### Follow-up migration targets (not acceptance requirements for v0.8.0)
+
+- Track role/track selection on shared Evidence/Resolution primitives.
+- Structured assessment issues replacing catch-all REVIEW strings.
+- Typed workflow outcome states.
+- Decision persistence provenance (user choice vs inference vs heuristic/profile).
+- Recovery convergence onto the shared inference vocabulary.

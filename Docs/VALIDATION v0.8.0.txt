@@ -1,0 +1,82 @@
+KURINA v0.8.0 — VALIDATION
+==========================
+
+Release theme
+-------------
+Evidence, Confidence & Resolution Foundation — first vertical slice: episode identity.
+
+Automated regression suite
+--------------------------
+176 tests passing.
+
+The final candidate archive was extracted into a fresh directory and the full
+176-test suite was rerun from the extracted package:
+
+  Ran 176 tests
+  OK
+
+v0.8.0-specific coverage includes:
+- Dragon Ball GT-style 01.mkv ... 64.mkv under a resolved series folder maps as
+  absolute episode numbering.
+- Numeric-only files under structural Season folders map season-relative.
+- Localised season labels such as Saison are structural context.
+- Partial and non-contiguous numeric batches remain interpretable.
+- Provider-range overflow blocks affected claims with a specific red flag and
+  user remedy rather than a generic episode-identification dead end.
+- Duplicate numeric identities block safely.
+- Existing explicit episode grammars remain compatible.
+- Embedded positive evidence for another configured series raises a structured
+  conflict; absence of redundant show text does not.
+- Weak unique hypotheses do not auto-select merely because they are unique.
+- Repeated structured blockers are grouped by root cause in user-facing output.
+
+Protected processing core
+-------------------------
+The following function-body SHA-256 values remain unchanged from the validated
+snapshot used by the historical regression suite:
+
+build_mkvmerge_command()
+  02aaf5faaf15327435d58c918709848379fe6bafd3feec5188d5722ce4cc6c00
+
+validate_output()
+  d51953f370a5c7fbc0e139b091b30fd7fab9bd081b2531152a359cebe3f2873e
+
+process_plan()
+  08976e2795da17b4a7638de5d4d5de61eabe26276163f733c703738141a1a4ad
+
+Package / static validation
+---------------------------
+✓ All Kurina Python modules compile.
+✓ All 11 bundled profile JSON files parse.
+✓ RUN_KURINA.command passes shell syntax validation.
+✓ Package and runtime version both report 0.8.0.
+✓ Domain/application modules do not import the compatibility runtime.
+✓ Candidate ZIP integrity passes `unzip -t`.
+✓ Full tests pass from a clean extraction of the candidate archive.
+
+Architectural boundary
+----------------------
+`kurina/domain/inference.py` is pure reasoning vocabulary.
+`kurina/application/episode_identity.py` is pure episode-identity policy.
+The compatibility runtime consumes these results and still owns effects during
+the strangler migration.
+
+Known migration boundary
+------------------------
+v0.8.0 does not claim that all Kurina reasoning has moved to the shared inference
+model. Track classification/selection, Assessment and Recovery still contain
+specialised legacy reasoning. They remain covered by historical regressions and
+are documented next extraction targets in INFERENCE AUDIT v0.8.0.md.
+
+Real-media acceptance still required
+------------------------------------
+The synthetic regression exactly reproduces the Dragon Ball GT folder grammar
+(01.mkv through 64.mkv) and provider-map contract, but the real DBGT source media
+is not present in this build environment. The user's next test should confirm:
+
+1. the real Dragon Ball GT batch is identified as numeric absolute numbering;
+2. episode identities 01..64 are resolved before track selection;
+3. Episode 1 activates the existing series-baseline editorial source review;
+4. no unexpected media contradiction appears from the actual Matroska metadata;
+5. final success remains subject to normal media validation and v0.7.2 batch
+   expected-vs-actual verification.

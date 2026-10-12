@@ -130,8 +130,7 @@ class KurinaV072BatchIntegrityTests(unittest.TestCase):
     def test_runtime_reports_current_version(self):
         from kurina.engine import runtime
         import kurina
-        self.assertEqual(runtime.APP_VERSION, "0.7.2")
-        self.assertEqual(kurina.__version__, "0.7.2")
+        self.assertEqual(runtime.APP_VERSION, kurina.__version__)
 
 
 if __name__ == "__main__":

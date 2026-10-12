@@ -1,3 +1,81 @@
+# Kurina v0.8.x — Evidence, Confidence & Resolution Architecture
+
+v0.8 extends the v0.7 strangler architecture with a shared deterministic reasoning vocabulary. The central product rule is **baseline first, contradictions second**: common media conventions produce explicit hypotheses, evidence and risk flags rather than immediately collapsing into a generic REVIEW state.
+
+```text
+                   OBSERVATIONS
+                        ↓
+                   HYPOTHESES
+                        ↓
+              EVIDENCE + RED FLAGS
+                        ↓
+                   RESOLUTION
+                 ↙      ↓      ↘
+              AUTO     ASK     BLOCK
+                        ↓
+                 PLAN / EXECUTE
+                        ↓
+                     VERIFY
+```
+
+## Shared inference primitives
+
+`kurina/domain/inference.py` owns pure concepts:
+
+- `Evidence` — supporting or contradicting evidence with provenance and scope;
+- `Hypothesis` — one interpretation of one concern;
+- `RiskFlag` — informational/warning/blocker flag with an actionable remedy;
+- `Resolution` — chosen hypothesis, claim-scoped confidence, action, alternatives and flags;
+- `Confidence` — CERTAIN/HIGH/MEDIUM/LOW/UNKNOWN;
+- `ResolutionAction` — AUTO/ASK/BLOCK.
+
+A unique highest score is not automatically confidence. Strong contradictions and blocker flags outrank score. Confidence belongs to one concern only: unresolved audio preference must not reduce confidence in an otherwise established episode identity.
+
+## First vertical slice: episode identity
+
+`kurina/application/episode_identity.py` owns the new numeric-batch interpretation contract:
+
+```text
+Resolved series + 01.mkv, no structural Season folder
+→ baseline = absolute episode 1
+
+Resolved series + Season 03/01.mkv
+→ baseline = S03E01
+```
+
+The application layer validates the baseline against provider episode maps, supports partial/non-contiguous batches, blocks duplicate identities, and exposes provider-range contradictions as structured red flags. Embedded media can raise a blocker only when it positively names another known series; absence of a redundant show token is not a contradiction.
+
+The compatibility runtime consumes this result and still owns effects while the strangler refactor proceeds. Explicit legacy identity grammar remains valid and takes precedence when present.
+
+## Consequence-aware safety
+
+The intended action threshold depends on consequence:
+
+- read-only analysis may present weaker hypotheses clearly;
+- additive local Kurina output can auto on strong supported evidence because source remains immutable and output is verified;
+- unresolved editorial preference asks the user;
+- strong identity contradiction blocks;
+- mutation outside managed local output or on network media remains blocked by invariant.
+
+## UX contract
+
+A blocker must communicate:
+
+1. what Kurina believes;
+2. why it believes it;
+3. what contradicts or worries it;
+4. what the user can do to unblock it.
+
+Repeated file-level symptoms that share one root cause are grouped at batch level.
+
+## Migration boundary
+
+v0.8.0 intentionally migrates episode identity first. Track classification/selection, assessment and Recovery still contain specialised reasoning paths. They are migration targets, not silently rewritten behaviour. The protected media execution core remains frozen while intelligence is extracted around it.
+
+See `INFERENCE AUDIT v0.8.0.md` for the whole-product review and migration priorities.
+
+---
+
 # Kurina v0.7.x — Foundation Architecture
 
 v0.7.0 begins a strangler refactor around the validated v0.6 compatibility engine. The architectural rule is **dependencies point inward**: pure domain concepts do not know about Terminal, TheTVDB HTTP, MKVToolNix, Finder tags or SQLite; application policy consumes domain concepts; adapters/storage/UI provide effects around those policies.

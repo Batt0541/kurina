@@ -1,0 +1,75 @@
+KURINA v0.8.0 — EVIDENCE, CONFIDENCE & RESOLUTION FOUNDATION
+==============================================================
+
+Why this release
+----------------
+Dragon Ball GT exposed a systemic reasoning gap. Kurina correctly identified the
+series, but treated 01.mkv ... 64.mkv as unidentified because the series name was
+not repeated inside every filename. The correct interpretation was already
+present in the hierarchy: series folder + numeric files.
+
+v0.8.0 begins replacing parser-or-dead-end behaviour with:
+
+  observations → baseline hypothesis → evidence + contradictions → resolution
+
+New foundation
+--------------
+- Added pure-domain Evidence, Hypothesis, RiskFlag, Resolution, Confidence and
+  ResolutionAction primitives.
+- Confidence is claim-scoped rather than one global percentage.
+- A unique top score is not automatically considered confident; evidence
+  strength, margin and contradictions are separate concepts.
+- Blockers carry an actionable remedy.
+
+Episode identity — first migrated vertical slice
+------------------------------------------------
+- Numeric-only files directly under a resolved series folder use absolute
+  numbering as their baseline.
+- Numeric-only files under a structural Season folder use season-relative
+  numbering.
+- Recognises multilingual Season/Saison/Staffel/Temporada/Stagione/Seizoen/etc.
+  structural labels.
+- Partial/non-contiguous numeric batches are supported; a batch does not have to
+  start at Episode 1 to be interpretable.
+- Provider episode maps validate the baseline and can block only affected
+  identities when a number falls outside the chosen order.
+- Duplicate numeric claims are blockers rather than silently choosing one.
+- Positive embedded container-title evidence for another configured series can
+  raise a series-identity conflict; simple absence of the expected series name
+  does not.
+- Existing explicit SxxEyy / show-token / Episode xx parsing remains supported.
+
+UX / reporting
+--------------
+- Episode-identity inference is printed as a batch-level explanation rather than
+  repeating one generic unidentified-file message dozens of times.
+- Structured blockers with the same root cause are grouped and show affected
+  scope plus a How to unblock remedy.
+- Assessment reports can include the batch episode-identity inference summary.
+
+Architecture
+------------
+- Added `kurina/domain/inference.py`.
+- Added `kurina/application/episode_identity.py`.
+- `EpisodePlan` can carry structured identity resolution and risk flags while
+  retaining compatibility reviews/warnings during migration.
+- The compatibility runtime consumes the new application service; domain and
+  application layers remain independent of Terminal/MKVToolNix execution.
+- This is a strangler migration, not a wholesale rewrite.
+
+Safety / compatibility
+----------------------
+- Protected `build_mkvmerge_command()`, `validate_output()` and `process_plan()`
+  remain hash-identical to the long-standing validated snapshot.
+- v0.7.2 batch-integrity guarantees remain intact.
+- Source immutability, NAS read-only policy, SMB-safe naming, recovery safety and
+  closed-loop success certification remain intact.
+
+Tests
+-----
+- 176 automated tests passing in the development tree.
+- New v0.8.0 regressions cover Dragon Ball GT 01..64, season-relative numeric
+  files, localised season folders, partial numeric batches, provider-range
+  blockers, duplicates, runtime integration, embedded-series contradictions,
+  weak-hypothesis policy and grouped blocker UX.
+- Final packaged ZIP is validated separately; see Docs/VALIDATION v0.8.0.txt.

@@ -15,3 +15,8 @@ __all__ = [
     "MutationKind", "MutationRequest", "SafetyViolation", "assert_managed_mutation", "assert_no_unexpected_loss",
     "BatchEpisodeOutcome", "BatchExpectation", "EpisodeTerminalState", "duplicate_expectation_pairs", "expectations_from_plans", "missing_expectations",
 ]
+
+from .inference import (
+    Confidence, Evidence, EvidenceDirection, Hypothesis, Resolution,
+    ResolutionAction, ResolutionPolicy, RiskFlag, RiskSeverity, resolve_hypotheses,
+)

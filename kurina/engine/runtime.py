@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kurina v0.7.2
+"""Kurina v0.8.0
 
 Conservative MKV normaliser for macOS + MKVToolNix.
 
@@ -43,6 +43,16 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from kurina.application.contracts import validate_series_profile_contract
+from kurina.application.episode_identity import (
+    EpisodeBatchInference,
+    absolute_to_season_episode as _app_absolute_to_season_episode,
+    build_episode_batch_inference as _app_build_episode_batch_inference,
+    embedded_series_conflict as _app_embedded_series_conflict,
+    explicit_season_from_path as _app_explicit_season_from_path,
+    known_series_alias_map as _app_known_series_alias_map,
+    parse_explicit_absolute as _app_parse_explicit_absolute,
+    parse_explicit_season_episode as _app_parse_explicit_season_episode,
+)
 from kurina.application.series import (
     clean_series_identity_text as _app_clean_series_identity_text,
     collect_path_identity_hints as _app_collect_path_identity_hints,
@@ -51,6 +61,7 @@ from kurina.application.series import (
     series_identity_key as _app_series_identity_key,
 )
 from kurina.domain.identity import EvidenceKind, SeriesIdentityHint
+from kurina.domain.inference import ResolutionAction, RiskSeverity
 from kurina.domain.media import EpisodeIdentity, EpisodePlan, ExpectedEpisode, TitleDB, Track
 from kurina.domain.batch import (
     BatchExpectation,
@@ -89,7 +100,7 @@ from kurina.domain.recovery import (
 )
 
 APP_NAME = "Kurina"
-APP_VERSION = "0.7.2"
+APP_VERSION = "0.8.0"
 LEGACY_APP_NAME = "Media Automator"
 
 MKVMERGE_CANDIDATES = [
@@ -1645,70 +1656,85 @@ def track_bcp47(track: Track) -> str:
     return lang
 
 
+# ---------- v0.8 evidence / resolution boundary ----------
+
+def build_episode_identity_inference(
+    script_dir: Path,
+    selected_root: Path,
+    files: List[Path],
+    profile: dict,
+    titles: TitleDB,
+) -> EpisodeBatchInference:
+    """Build one batch-scoped episode inference before per-file planning.
+
+    This is intentionally read-only.  It gives the planner a structural baseline
+    (for example numeric-only filenames) plus contradiction flags; the protected
+    remux engine remains downstream and unchanged.
+    """
+    try:
+        profiles = [candidate for _path, candidate in load_available_profiles(script_dir)]
+        aliases = _app_known_series_alias_map(profiles, profile)
+    except Exception:
+        aliases = {}
+    return _app_build_episode_batch_inference(
+        files=files,
+        selected_root=selected_root,
+        profile=profile,
+        titles=titles,
+        other_series_aliases=aliases,
+    )
+
+
+def print_episode_identity_inference(inference: Optional[EpisodeBatchInference]) -> None:
+    if inference is None or not inference.applies:
+        return
+    print("\n" + "-" * 74)
+    print("EPISODE IDENTITY — BASELINE + RED FLAGS")
+    print("-" * 74)
+    for line in inference.summary_lines():
+        print(line)
+    if inference.batch_resolution and inference.batch_resolution.hypothesis:
+        for evidence in inference.batch_resolution.evidence:
+            prefix = "✓" if evidence.supports else "⚠"
+            print(f"  {prefix} {evidence.message}")
+    if inference.blocked_count or inference.ask_count:
+        print("Kurina will explain the affected file(s) during pre-flight instead of silently guessing.")
+    print("-" * 74)
+
+
+def episode_identity_inference_report_lines(inference: Optional[EpisodeBatchInference]) -> List[str]:
+    if inference is None or not inference.applies:
+        return []
+    lines = ["IDENTITY INFERENCE", "────────────────────────────────────────"]
+    lines.extend(inference.summary_lines())
+    if inference.batch_resolution and inference.batch_resolution.hypothesis:
+        lines.append("  Supporting evidence:")
+        for evidence in inference.batch_resolution.evidence:
+            prefix = "✓" if evidence.supports else "⚠"
+            lines.append(f"    {prefix} {evidence.message}")
+    lines.append("")
+    return lines
+
+
 # ---------- episode identification ----------
 
 def source_folder_season(path: Path) -> Optional[int]:
-    # Supports "Season 2", "Season 02 - Arc Name", "S02", etc.
-    for parent in [path.parent, *path.parents]:
-        name = parent.name
-        m = re.search(r"(?i)\bseason[\s._-]*0*(\d{1,2})\b", name)
-        if not m:
-            m = re.fullmatch(r"(?i)s0*(\d{1,2})", name.strip())
-        if m:
-            return int(m.group(1))
-    return None
+    """Compatibility wrapper over the v0.8 structural season parser."""
+    return _app_explicit_season_from_path(path)
 
 
 def absolute_to_season_episode(absolute: int, counts: List[int]) -> Tuple[int, int]:
-    remaining = absolute
-    for season, count in enumerate(counts, start=1):
-        if remaining <= count:
-            return season, remaining
-        remaining -= count
-    raise ValueError(f"Absolute episode {absolute} is outside the configured season map")
+    return _app_absolute_to_season_episode(absolute, counts)
 
 
 def extract_absolute_episode(filename: str, profile: dict) -> Optional[int]:
-    stem = Path(filename).stem
     cfg = profile["episode_detection"]
     max_ep = int(cfg.get("max_absolute_episode") or sum(cfg.get("season_counts", [])) or 9999)
-
-    # Strongest evidence: show token immediately followed by a number.
-    for token in cfg.get("show_tokens", []):
-        token_re = re.escape(str(token))
-        m = re.search(rf"(?i)\b{token_re}[\s._-]*(\d{{1,4}})\b", stem)
-        if m:
-            n = int(m.group(1))
-            if 1 <= n <= max_ep:
-                return n
-
-    # Next strongest: explicit Episode/Ep marker.
-    for pattern in [r"(?i)\bepisode[\s._-]*(\d{1,4})\b", r"(?i)\bep[\s._-]*(\d{1,4})\b"]:
-        m = re.search(pattern, stem)
-        if m:
-            n = int(m.group(1))
-            if 1 <= n <= max_ep:
-                return n
-    return None
+    return _app_parse_explicit_absolute(filename, cfg.get("show_tokens", []), max_ep)
 
 
 def extract_season_episode(filename: str, folder_season: Optional[int]) -> Optional[Tuple[int, int]]:
-    stem = Path(filename).stem
-    patterns = [
-        r"(?i)\bs0*(\d{1,2})[\s._-]*e0*(\d{1,3})\b",
-        r"(?i)\b(\d{1,2})x0*(\d{1,3})\b",
-        r"(?i)\bseason[\s._-]*0*(\d{1,2}).{0,12}?episode[\s._-]*0*(\d{1,3})\b",
-    ]
-    for pattern in patterns:
-        m = re.search(pattern, stem)
-        if m:
-            return int(m.group(1)), int(m.group(2))
-    if folder_season is not None:
-        for pattern in [r"(?i)\bepisode[\s._-]*0*(\d{1,3})\b", r"(?i)\bep[\s._-]*0*(\d{1,3})\b"]:
-            m = re.search(pattern, stem)
-            if m:
-                return folder_season, int(m.group(1))
-    return None
+    return _app_parse_explicit_season_episode(filename, folder_season)
 
 
 def _alias_match_text(source: Path) -> str:
@@ -1744,7 +1770,76 @@ def apply_season_alias(source: Path, pair: Optional[Tuple[int, int]], profile: d
     return pair
 
 
-def identify_episode(source: Path, profile: dict, titles: TitleDB, plan: EpisodePlan) -> None:
+def _apply_episode_inference_mapping(
+    source: Path,
+    plan: EpisodePlan,
+    episode_inference: Optional[EpisodeBatchInference],
+) -> bool:
+    """Apply one v0.8 batch inference only when explicit parsing could not.
+
+    The inference engine proposes a baseline and tests it against provider data.
+    It never overrides an explicit SxxEyy/show-token identity.
+    """
+    if episode_inference is None:
+        return False
+    mapping = episode_inference.mapping_for(source)
+    if mapping is None:
+        return False
+    plan.identity_resolution = mapping.resolution
+    plan.risk_flags.extend(mapping.resolution.flags)
+    if mapping.resolution.action is not ResolutionAction.AUTO:
+        if mapping.resolution.flags:
+            contradictions = [e.message for e in mapping.resolution.evidence if not e.supports]
+            detail = f" — {contradictions[0]}" if contradictions else ""
+            for flag in mapping.resolution.flags:
+                remedy = f" Remedy: {flag.remedy}" if flag.remedy else ""
+                plan.reviews.append(f"{flag.message}{detail}.{remedy}".strip())
+        else:
+            plan.reviews.append(
+                f"Episode identity inference requires review: {mapping.resolution.reason or mapping.resolution.confidence.value}"
+            )
+        return False
+    identity = mapping.identity
+    if identity.season is None or identity.episode is None:
+        plan.reviews.append("Episode identity inference could not produce a season/episode mapping")
+        return False
+    plan.identity.absolute = identity.absolute
+    plan.identity.season = identity.season
+    plan.identity.episode = identity.episode
+    plan.identity.title = identity.title
+    plan.info.append(
+        f"Episode identity inferred from batch structure: {source.name} → "
+        f"S{identity.season:02d}E{identity.episode:02d}"
+        + (f" (absolute {identity.absolute})" if identity.absolute is not None else "")
+        + f" · confidence {mapping.resolution.confidence.value}"
+    )
+    return True
+
+
+def _apply_embedded_series_red_flag(
+    plan: EpisodePlan,
+    profile: dict,
+    episode_inference: Optional[EpisodeBatchInference],
+) -> None:
+    if episode_inference is None or not episode_inference.other_series_aliases:
+        return
+    data = plan.source_json or {}
+    title = str(data.get("container", {}).get("properties", {}).get("title") or "").strip()
+    if not title:
+        return
+    flag = _app_embedded_series_conflict(
+        container_title=title,
+        current_profile=profile,
+        other_aliases=episode_inference.other_series_aliases,
+    )
+    if flag is None:
+        return
+    plan.risk_flags.append(flag)
+    remedy = f" Remedy: {flag.remedy}" if flag.remedy else ""
+    plan.reviews.append(f"{flag.message}.{remedy}".strip())
+
+
+def identify_episode(source: Path, profile: dict, titles: TitleDB, plan: EpisodePlan, episode_inference: Optional[EpisodeBatchInference] = None) -> None:
     cfg = profile["episode_detection"]
     mode = str(cfg.get("mode") or "season_episode").strip().lower()
     plan.source_season = source_folder_season(source)
@@ -1766,15 +1861,29 @@ def identify_episode(source: Path, profile: dict, titles: TitleDB, plan: Episode
     elif mode == "absolute":
         absolute = extract_absolute_episode(source.name, profile)
         if absolute is None:
-            plan.reviews.append("Could not determine absolute episode number from filename")
-            return
-        plan.identity.absolute = absolute
+            if not _apply_episode_inference_mapping(source, plan, episode_inference):
+                if not plan.reviews:
+                    plan.reviews.append("Could not determine absolute episode number from filename or batch context")
+                return
+            absolute = plan.identity.absolute
+            # Batch inference already supplied the selected-order identity/title.
+            if plan.identity.season is not None and plan.identity.episode is not None:
+                pass
+            else:
+                plan.reviews.append("Batch inference supplied no season/episode representation")
+                return
+        else:
+            plan.identity.absolute = absolute
 
-        title_row = titles.by_absolute.get(absolute)
+        if plan.identity.season is not None and plan.identity.episode is not None:
+            title_row = None
+        else:
+            title_row = titles.by_absolute.get(absolute) if absolute is not None else None
+
         if title_row:
             season, episode, title = title_row
             plan.identity.season, plan.identity.episode, plan.identity.title = season, episode, title
-        else:
+        elif plan.identity.season is None or plan.identity.episode is None:
             counts = [int(x) for x in cfg.get("season_counts", [])]
             if not counts:
                 plan.metadata_issues.append(f"No cached absolute mapping is available for episode {absolute}")
@@ -1804,8 +1913,12 @@ def identify_episode(source: Path, profile: dict, titles: TitleDB, plan: Episode
                         plan.reviews.append(str(exc))
                         return
         if pair is None:
-            plan.reviews.append("Could not determine season/episode from filename + folders")
-            return
+            if _apply_episode_inference_mapping(source, plan, episode_inference):
+                pair = (int(plan.identity.season), int(plan.identity.episode))
+            else:
+                if not plan.reviews:
+                    plan.reviews.append("Could not determine season/episode from filename, folders, or batch context")
+                return
         plan.identity.season, plan.identity.episode = pair
         if not plan.identity.title:
             plan.identity.title = titles.by_season_episode.get(pair, "")
@@ -2794,10 +2907,20 @@ def mark_processed_outputs(mkvmerge: str, plans: List[EpisodePlan], profile: dic
 
 
 
-def build_plan(source: Path, data: dict, profile: dict, titles: TitleDB, output_root: Path, *, review_ranked_choices: bool = False) -> EpisodePlan:
+def build_plan(
+    source: Path,
+    data: dict,
+    profile: dict,
+    titles: TitleDB,
+    output_root: Path,
+    *,
+    review_ranked_choices: bool = False,
+    episode_inference: Optional[EpisodeBatchInference] = None,
+) -> EpisodePlan:
     plan = EpisodePlan(source=source, source_json=data)
     plan.hs = source_is_hs(source, profile)
-    identify_episode(source, profile, titles, plan)
+    identify_episode(source, profile, titles, plan, episode_inference=episode_inference)
+    _apply_embedded_series_red_flag(plan, profile, episode_inference)
     if plan.identity.season is not None and plan.identity.episode is not None:
         plan.output = render_output_path(output_root, profile, plan.identity)
     if plan.hs:
@@ -5774,7 +5897,8 @@ def _html_status(status: str) -> str:
 def write_assessment_html(*, path: Path, profile: dict, library_root: Path, scope_type: str,
                           scope_season: Optional[int], episode_rows: List[dict], missing_pairs: List[Tuple[int, int]],
                           ignored_extra_files: List[Path], extra_review: List[dict], cache_desc: str,
-                          found_count: int, expected_count: Optional[int]) -> None:
+                          found_count: int, expected_count: Optional[int],
+                          identity_inference_lines: Optional[List[str]] = None) -> None:
     """Write one human-facing, self-contained assessment report."""
     path.parent.mkdir(parents=True, exist_ok=True)
     series_name = display_series_name(profile)
@@ -5872,6 +5996,18 @@ def write_assessment_html(*, path: Path, profile: dict, library_root: Path, scop
         missing_details = f'<details class="long-list"><summary>Missing episodes · {len(missing_pairs)}</summary><ul>{"".join(rows_html)}</ul></details>'
 
     generated = datetime.now().isoformat(timespec="seconds")
+    inference_html = ""
+    if identity_inference_lines:
+        body_lines = [line for line in identity_inference_lines if line and not set(line) <= {"─"}]
+        if body_lines and body_lines[0] == "IDENTITY INFERENCE":
+            body_lines = body_lines[1:]
+        if body_lines:
+            inference_html = (
+                '<h2>How Kurina identified this batch</h2>'
+                '<div class="issue-card info">'
+                + '<br>'.join(esc(line) for line in body_lines)
+                + '</div>'
+            )
     css = '''
 :root { color-scheme: light dark; --bg:#f3f4f6; --panel:#fff; --panel2:#f8fafc; --text:#111827; --muted:#697180; --line:#e1e5ea; --green:#16803c; --amber:#ad5a00; --red:#c52b2b; --blue:#2563eb; }
 @media (prefers-color-scheme: dark) { :root { --bg:#0c0e11; --panel:#15181d; --panel2:#1b1f26; --text:#f4f6f8; --muted:#9da6b2; --line:#2a3039; --green:#65d990; --amber:#ffb45b; --red:#ff7c73; --blue:#7aa7ff; } }
@@ -5882,6 +6018,7 @@ def write_assessment_html(*, path: Path, profile: dict, library_root: Path, scop
 <div class="eyebrow">KURINA · ASSESSMENT</div><h1>{esc(series_name)}</h1><div class="sub">{esc(scope_label)} · {esc(policy['name'])} policy</div>
 <div class="meta"><span><b>Target:</b> {esc(library_root)}</span><span><b>Generated:</b> {esc(generated)}</span></div>
 <div class="policy"><div><small>Media</small><b>TV Series</b></div><div><small>Policy</small><b>{esc(policy['name'])}</b></div><div><small>Original audio</small><b>{esc(policy['original_display'])} · Required</b></div><div><small>Subtitles</small><b>{esc(policy['subtitles'])}</b></div></div>
+{inference_html}
 <h2>At a glance</h2><div class="grid">{completeness_card}<div class="metric pass"><b>PASS</b><span>{len(qc_pass)}</span><small>No work required</small></div><div class="metric needs"><b>NEEDS WORK</b><span>{len(qc_work)}</span><small>Usable / normalisation needed</small></div><div class="metric critical"><b>CRITICAL</b><span>{len(qc_critical)}</span><small>Required/content safety issue</small></div></div>
 <h2>What needs attention</h2>{''.join(issue_groups)}
 <h2>Completeness</h2>{completeness_section}
@@ -5964,6 +6101,9 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         print(f"Recognised extras ignored: {len(ignored_extra_files)} media file(s) in {len(ignored_extra_dirs)} folder(s)")
     print("Assessing library health...\n")
 
+    episode_inference = build_episode_identity_inference(script_dir, library_root, files, profile, titles)
+    print_episode_identity_inference(episode_inference)
+
     target_root = resolve_output_root(library_root, profile)
     rows: List[dict] = []
     by_pair: Dict[Tuple[int, int], List[dict]] = {}
@@ -5986,7 +6126,10 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         }
         try:
             data = identify_mkv(mkvmerge, path)
-            plan = build_plan(path, data, profile, titles, target_root)
+            plan = build_plan(
+                path, data, profile, titles, target_root,
+                episode_inference=episode_inference,
+            )
             row["plan"] = plan
         except Exception as exc:
             row["issues"].append(f"Could not inspect media: {exc}")
@@ -6175,6 +6318,7 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         f"Metadata: TheTVDB {cache_desc}",
         "Assessment mode: READ-ONLY — selected library was not modified",
         "",
+        *episode_identity_inference_report_lines(episode_inference),
         "SERIES COMPLETENESS",
         "────────────────────────────────────────",
         *(
@@ -6299,6 +6443,7 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         f"Library: {library_root}",
         f"Scope: {assessment_scope_label(scope_type, scope_season)}",
         "",
+        *episode_identity_inference_report_lines(episode_inference),
         "QUALITY CONTROL",
         "────────────────────────────────────────",
         f"Episodes assessed: {found_count}",
@@ -6353,6 +6498,7 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         scope_season=scope_season, episode_rows=episode_rows, missing_pairs=missing_pairs,
         ignored_extra_files=ignored_extra_files, extra_review=extra_review, cache_desc=cache_desc,
         found_count=found_count, expected_count=(len(expected) if scope_type != "batch" else None),
+        identity_inference_lines=episode_identity_inference_report_lines(episode_inference),
     )
     latest_html.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(html_report, latest_html)
@@ -8194,6 +8340,21 @@ def _plan_terminal_reason(plan: EpisodePlan) -> str:
     return ""
 
 
+def _structured_blocker_groups(plans: Iterable[EpisodePlan]) -> List[dict]:
+    """Group v0.8 structured red flags by root cause instead of file count."""
+    groups: Dict[str, dict] = {}
+    for plan in plans:
+        if plan.status != "REVIEW":
+            continue
+        for flag in plan.risk_flags:
+            if flag.severity is RiskSeverity.INFO:
+                continue
+            group_key = f"{flag.code}\x1f{flag.message}"
+            node = groups.setdefault(group_key, {"flag": flag, "plans": []})
+            node["plans"].append(plan)
+    return sorted(groups.values(), key=lambda item: (-len(item["plans"]), item["flag"].code))
+
+
 def write_batch_integrity_report(
     path: Path,
     plans: Iterable[EpisodePlan],
@@ -8260,6 +8421,18 @@ def write_batch_integrity_report(
         f"EXPLICITLY EXCLUDED: {counts[EpisodeTerminalState.EXPLICITLY_EXCLUDED.value]}",
         "",
     ])
+    structured_groups = _structured_blocker_groups(plan_list)
+    if structured_groups:
+        lines.append("ROOT CAUSES")
+        lines.append("───────────")
+        for group in structured_groups:
+            flag = group["flag"]
+            affected = group["plans"]
+            lines.append(f"  ⚠ {flag.message} · affects {len(affected)} selected file(s)")
+            if flag.remedy:
+                lines.append(f"    How to unblock: {flag.remedy}")
+        lines.append("")
+
     if integrity_blockers:
         lines.append("BATCH-LEVEL INTEGRITY BLOCKERS")
         for item in integrity_blockers:
@@ -8285,10 +8458,30 @@ def print_batch_blocked(plans: Iterable[EpisodePlan], *, context: str = "batch")
         return
     print(red(f"\n⚠ {context.upper()} BLOCKED — {len(blocked)} selected episode(s) require review"))
     print("Kurina will not silently prepare a partial subset of this operation.")
-    for plan in blocked[:20]:
-        print(red(f"  ⚠ {episode_label(plan)} — {_plan_terminal_reason(plan)}"))
-    if len(blocked) > 20:
-        print(red(f"  ...and {len(blocked) - 20} more"))
+
+    # v0.8 reports systemic causes once, then their scope.  This prevents one
+    # batch-level problem from looking like dozens of unrelated failures.
+    groups = _structured_blocker_groups(blocked)
+    covered = set()
+    if groups:
+        print("\nWhat is blocking this batch:")
+        for group in groups[:8]:
+            flag = group["flag"]
+            affected = group["plans"]
+            covered.update(id(plan) for plan in affected)
+            print(red(f"  ⚠ {flag.message}"))
+            print(f"    Affects: {len(affected)} selected file(s)")
+            if flag.remedy:
+                print(f"    How to unblock: {flag.remedy}")
+
+    remaining = [plan for plan in blocked if id(plan) not in covered]
+    if remaining:
+        print("\nAffected episode details:" if groups else "")
+        for plan in remaining[:20]:
+            print(red(f"  ⚠ {episode_label(plan)} — {_plan_terminal_reason(plan)}"))
+        if len(remaining) > 20:
+            print(red(f"  ...and {len(remaining) - 20} more"))
+
 
 def _closed_loop_assessment_blockers(
     script_dir: Path,
@@ -8489,13 +8682,25 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
         print("No track/content normalisation fixes can be prepared automatically from this assessment.")
         return 0
 
+    # Reconstruct the same batch-scoped identity context before any baseline
+    # rebuild. Numeric-only identities must survive Assessment → Fix just as
+    # they do the main Remux workflow.
+    source_paths = [p.source for p in plans]
+    try:
+        common_root = Path(os.path.commonpath([str(p.parent) for p in source_paths]))
+    except (ValueError, OSError):
+        common_root = source_paths[0].parent
+    episode_inference = build_episode_identity_inference(script_dir, common_root, source_paths, profile, titles)
+
     manual_refresh = _track_decision_refresh_requested(profile)
     source_origin_refresh = batch_includes_series_origin(plans)
     baseline_choice_review = manual_refresh or source_origin_refresh
     variant_review_complete = True
     if baseline_choice_review:
         output_root_for_review = resolve_output_root(plans[0].source.parent, profile)
-        plans = rebuild_plans_for_baseline_choice_review(plans, profile, titles, output_root_for_review)
+        plans = rebuild_plans_for_baseline_choice_review(
+            plans, profile, titles, output_root_for_review, episode_inference=episode_inference
+        )
         print("\n" + "=" * 74)
         print(" SERIES BASELINE — RECONFIRM TRACK SOURCES")
         print("=" * 74)
@@ -9846,7 +10051,10 @@ def batch_includes_series_origin(plans: List[EpisodePlan]) -> bool:
     return False
 
 
-def rebuild_plans_for_baseline_choice_review(plans: List[EpisodePlan], profile: dict, titles: TitleDB, output_root: Path) -> List[EpisodePlan]:
+def rebuild_plans_for_baseline_choice_review(
+    plans: List[EpisodePlan], profile: dict, titles: TitleDB, output_root: Path,
+    episode_inference: Optional[EpisodeBatchInference] = None,
+) -> List[EpisodePlan]:
     """Rebuild already-inspected plans with ranked source choices exposed.
 
     No media is re-read from disk: the mkvmerge JSON captured during the first
@@ -9860,6 +10068,7 @@ def rebuild_plans_for_baseline_choice_review(plans: List[EpisodePlan], profile: 
             rebuilt.append(build_plan(
                 plan.source, plan.source_json, profile, titles, output_root,
                 review_ranked_choices=True,
+                episode_inference=episode_inference,
             ))
         else:
             rebuilt.append(plan)
@@ -9918,6 +10127,8 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
         print("\nNo supported episode-candidate media files were found beneath the selected folder.")
         return 0
     print(f"Found {len(files)} episode-candidate media file(s)." + (f" Ignored {len(ignored_extra_files)} recognised extra(s)." if ignored_extra_files else ""))
+    episode_inference = build_episode_identity_inference(script_dir, input_root, files, profile, titles)
+    print_episode_identity_inference(episode_inference)
     print("Scanning tracks and building one complete processing plan...\n")
 
     source_origin_refresh = batch_sources_include_series_origin(files, profile)
@@ -9936,6 +10147,7 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
             plans.append(build_plan(
                 path, data, profile, titles, output_root,
                 review_ranked_choices=baseline_choice_review,
+                episode_inference=episode_inference,
             ))
         except Exception as exc:
             plan = EpisodePlan(source=path)
@@ -9947,7 +10159,9 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
     mapped_origin_refresh = batch_includes_series_origin(plans)
     if mapped_origin_refresh and not baseline_choice_review:
         baseline_choice_review = True
-        plans = rebuild_plans_for_baseline_choice_review(plans, profile, titles, output_root)
+        plans = rebuild_plans_for_baseline_choice_review(
+            plans, profile, titles, output_root, episode_inference=episode_inference
+        )
 
     if baseline_choice_review:
         print("\n" + "=" * 74)

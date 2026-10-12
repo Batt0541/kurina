@@ -1,3 +1,3 @@
-"""Kurina v0.7.2 — batch integrity."""
+"""Kurina v0.8.0 — evidence, confidence and resolution foundation."""
 
-__version__ = "0.7.2"
+__version__ = "0.8.0"

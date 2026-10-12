@@ -1,3 +1,18 @@
+KURINA VERSION HISTORY
+======================
+
+v0.8.0 — Evidence, Confidence & Resolution Foundation
+------------------------------------------------------
+- Introduced deterministic Evidence / Hypothesis / RiskFlag / Resolution primitives with claim-scoped confidence and AUTO / ASK / BLOCK outcomes.
+- Added numeric-batch episode identity: series folder + 01.mkv defaults to absolute numbering; structural Season folder + 01.mkv defaults to season-relative numbering.
+- Numeric baselines are validated against provider episode maps rather than accepted blindly.
+- Partial/non-contiguous numeric batches are supported; duplicate or out-of-range identities produce specific actionable blockers.
+- Explicit embedded evidence for a different configured series can raise a series conflict without treating mere absence of a show name as suspicious.
+- Batch-level inference explanations and grouped root-cause blocker UX replace repeated generic dead ends.
+- Existing explicit SxxEyy / show-token identity behaviour remains compatible.
+- Protected remux / validation / atomic-processing core remains hash-identical.
+- 176 automated tests pass in the development build; final package validation recorded separately.
+
 KURINA — VERSION HISTORY (formerly Media Automator)
 =================================
 

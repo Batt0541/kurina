@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from .text import normalise_text
+from .inference import Resolution, RiskFlag
 
 
 @dataclass
@@ -62,6 +63,11 @@ class EpisodePlan:
     processed_output: Optional[Path] = None
     source_json: Optional[dict] = field(default=None, repr=False)
     copy_only: bool = False
+    # v0.8: structured reasoning is claim-scoped and additive.  Existing
+    # reviews/warnings remain the compatibility view while new workflows can
+    # explain *why* an identity was inferred or blocked.
+    identity_resolution: Optional[Resolution] = field(default=None, repr=False)
+    risk_flags: List[RiskFlag] = field(default_factory=list, repr=False)
 
     @property
     def quality_status(self) -> str:

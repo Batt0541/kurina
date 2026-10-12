@@ -23,3 +23,9 @@ __all__ = [
     "series_identity_key",
     "trusted_identity_titles",
 ]
+
+from .episode_identity import (
+    EpisodeBatchInference, EpisodeMapping, NumberingInterpretation,
+    build_episode_batch_inference, embedded_series_conflict, known_series_alias_map,
+    numeric_episode_number, parse_season_number, season_context_for_path,
+)

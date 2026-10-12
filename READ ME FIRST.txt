@@ -1,88 +1,165 @@
-KURINA v0.7.2 — BATCH INTEGRITY
-=================================
+KURINA v0.8.0 — EVIDENCE, CONFIDENCE & RESOLUTION FOUNDATION
+==============================================================
 
-Kurina is a macOS-first local media-library intelligence, quality and normalisation system.
+Kurina v0.8.0 changes how Kurina reasons before it acts.
 
-WHY v0.7.2
-----------
-Real-media Bleach testing exposed a remaining closed-loop gap. Kurina could identify a selected episode as REVIEW during Assessment → Fix, remove it from the processable target list, process the rest of the batch, and then assess only the files that happened to be produced. That made a selected episode capable of disappearing from the operation without a terminal reason.
+The core principle is now:
 
-The concrete examples were:
-  • S03E03 / absolute Episode 44 — disappeared from a later Assessment Fix operation without a persisted reason.
-  • S08E05 / absolute Episode 156 — correctly became REVIEW because strict Français (lost108) policy rejected the only available `lost108 + modif` variant, but the surrounding workflow made the missing output too easy to overlook.
+  BASELINE → LOOK FOR CONTRADICTIONS → RESOLVE → AUTO / ASK / BLOCK
 
-v0.7.2 establishes one non-negotiable invariant:
+Kurina should not dead-end merely because a common media convention is not
+spelled out redundantly in every filename. It should form the most reasonable
+interpretation from the available context, actively search for red flags, and
+only stop when the unresolved risk actually matters.
 
-    A selected episode may be blocked, but it may never silently disappear.
 
-WHAT CHANGED
-------------
-• BATCH IDENTITY CONTRACT
-  Every identified episode accepted into a Remux or Assessment Fix operation becomes an expected episode identity for that operation. Final verification compares the expected SxxEyy set against the actual managed-output SxxEyy set.
+THE DRAGON BALL GT CASE THAT MOTIVATED v0.8.0
+----------------------------------------------
 
-• FAIL-CLOSED ASSESSMENT FIX
-  Assessment → Fix no longer processes the safe subset when another selected episode is REVIEW. The entire selected preparation is withheld until the blocker is resolved.
+A source such as:
 
-• TERMINAL STATE FOR EVERY SELECTED PLAN
-  Every selected plan is reported as one of:
-      SUCCESS
-      ALREADY_COMPLIANT
-      BLOCKED
-      FAILED
-      EXPLICITLY_EXCLUDED (reserved for a future explicit exclusion workflow)
-  There is no silent/dropped state.
+  Dragon Ball GT/
+    01.mkv
+    02.mkv
+    ...
+    64.mkv
 
-• BATCH INTEGRITY REPORT
-  Every Remux / Assessment Fix operation writes `Batch Integrity.txt` beside its processing reports. A blocked batch records the exact episode and reason even when no media processing begins.
+now has the natural baseline interpretation:
 
-• CLOSED-LOOP SUCCESS GATE STRENGTHENED
-  Post-processing assessment still checks content, selection safety, normalisation, naming and unexpected media. v0.7.2 additionally requires every expected selected episode identity to exist in managed output before success can be certified.
+  series folder = Dragon Ball GT
+  no structural Season folder
+  numeric filename = absolute episode number
 
-• ASSESSMENT UX
-  Assessment Actions no longer offers a misleading partial “Remux / normalise N episodes” action when another selected episode is already REVIEW. It surfaces “Show preparation blockers” instead.
+Therefore:
 
-EXAMPLE
--------
-If 59 selected Bleach episodes contain one strict-policy blocker:
+  01.mkv → Absolute Episode 1
+  02.mkv → Absolute Episode 2
+  ...
+  64.mkv → Absolute Episode 64
 
-    Expected selected episodes: 59
-    Processable:                58
-    REVIEW:                      1
+Kurina validates those claims against the resolved provider episode map. If the
+mapping is supported and no strong contradiction exists, it continues
+automatically.
 
-Kurina now stops before processing:
+If the same files instead live under:
 
-    ⚠ ASSESSMENT FIX BLOCKED
-    S08E05 — preferred Français (lost108) unavailable;
-              only Français (lost108 + modif) is available.
+  Dragon Ball GT/
+    Season 03/
+      01.mkv
+      02.mkv
 
-It will not silently prepare the other 58 and call that operation complete.
+then the structural Season context changes the baseline:
 
-If a processing/runtime failure causes S03E03 to be absent after a batch, final verification reports:
+  01.mkv → S03E01
+  02.mkv → S03E02
 
-    Expected episode is missing from managed output:
-    S03E03 — Ishida, Limits of Power!
+Season/Saison/Staffel/Temporada/Stagione/Seizoen/etc. are recognised as
+structural season labels.
 
-and REMUX SUCCESSFUL is impossible.
 
-FOUNDATION STATUS
------------------
-v0.7.2 continues the v0.7 strangler refactor. The new pure `kurina/domain/batch.py` owns batch expectations and terminal-state vocabulary; the compatibility runtime wires those invariants into the validated media workflows.
+RED FLAGS, NOT GENERIC DEAD ENDS
+---------------------------------
 
-SAFETY INVARIANTS
------------------
-1. Original/source media is immutable in normal operation.
-2. Mounted NAS/SMB library media remains read-only by default.
-3. Automatic mutations are confined to local Kurina-managed output.
-4. Ambiguous evidence remains ambiguous; Kurina does not invent certainty.
-5. Stable provider identity survives presentation/order changes.
-6. Library filenames remain portable across macOS + SMB/Windows.
-7. Durable processing provenance survives output moves/deletion.
-8. REMUX SUCCESSFUL requires fresh post-remux verification.
-9. Persisted preferences are user policy, not provider identity or media fact.
-10. A strict user source policy outranks profile heuristics and fails closed when unavailable.
-11. Every selected episode reaches an explicit terminal state.
-12. Final success requires the selected batch's expected episode identities to exist in managed output.
+The baseline is only a hypothesis until evidence is checked. Examples of red
+flags include:
 
-TEST STATUS
------------
-163 automated tests pass before packaging validation. Protected media-processing core remains hash-identical to v0.7.1.2.
+- a numeric episode lies outside the selected provider episode map;
+- multiple files claim the same episode identity;
+- embedded media positively names a different configured series;
+- the numeric range/count extends beyond the provider mapping.
+
+A blocker must explain:
+
+  WHAT Kurina thinks
+  WHY it thinks it
+  WHAT contradicts or worries it
+  WHAT the user can do to unblock the operation
+
+Absence of redundant evidence is not itself a contradiction. For example, an
+embedded container title that simply omits the series name does not invalidate
+a series identity already established from the selected folder.
+
+
+CLAIM-SCOPED CONFIDENCE
+------------------------
+
+Kurina no longer needs one vague global confidence number. Different concerns
+can have different resolutions at the same time:
+
+  Series identity       HIGH / CERTAIN
+  Episode identity      HIGH
+  English audio choice  USER DECISION REQUIRED
+  Output safety         CERTAIN
+
+An unresolved English dub preference therefore cannot make a known episode
+identity look uncertain. Kurina should continue until it reaches the exact
+claim that genuinely needs a decision.
+
+
+WHAT v0.8.0 MIGRATES
+---------------------
+
+This is the first vertical slice of the new inference architecture.
+
+New pure-domain/application components:
+
+  kurina/domain/inference.py
+    Evidence
+    Hypothesis
+    RiskFlag
+    Resolution
+    Confidence
+    ResolutionAction
+
+  kurina/application/episode_identity.py
+    numeric-batch episode inference
+    Season-folder context
+    provider-map validation
+    explicit contradiction detection
+
+The validated remux engine remains protected. v0.8.0 changes the intelligence
+that feeds the engine, not the low-level MKVToolNix execution contract.
+
+Track selection, assessment and recovery still contain older specialised
+reasoning paths. They are documented migration targets for later v0.8.x builds;
+they are not silently rewritten in this release.
+
+
+SAFETY INVARIANTS RETAINED
+---------------------------
+
+- Source media remains immutable.
+- NAS / SMB media remains read-only by default.
+- No automatic mutation may escape Kurina-managed local output.
+- Ambiguous editorial preferences remain user decisions.
+- Every selected episode must end in an explicit terminal state.
+- REMUX SUCCESSFUL requires expected identities to match verified output.
+- Stable provider identity remains separate from library presentation.
+- SMB/Windows-safe canonical naming remains enforced.
+- Recovery remains read-only.
+
+
+REAL-MEDIA ACCEPTANCE FOR THIS BUILD
+------------------------------------
+
+The most valuable first test is the Dragon Ball GT source that previously
+failed:
+
+  Dragon Ball GT/01.mkv ... 64.mkv
+
+Expected pre-flight behaviour:
+
+  ✓ Series: Dragon Ball GT
+  ✓ Numeric-only batch recognised
+  ✓ Baseline: numeric filename = absolute episode
+  ✓ 64 episode identities mapped against provider metadata
+
+Because Episode 1 is then known, Kurina's existing series-baseline source review
+should be able to ask for the English audio/subtitle editorial choices where
+multiple viable sources genuinely compete.
+
+See:
+  Docs/INFERENCE AUDIT v0.8.0.md
+  Docs/ARCHITECTURE.md
+  Docs/TEST PLAN.md
+  Docs/VALIDATION v0.8.0.txt
