@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kurina v0.8.0
+"""Kurina v0.8.1
 
 Conservative MKV normaliser for macOS + MKVToolNix.
 
@@ -53,6 +53,11 @@ from kurina.application.episode_identity import (
     parse_explicit_absolute as _app_parse_explicit_absolute,
     parse_explicit_season_episode as _app_parse_explicit_season_episode,
 )
+from kurina.application.media_identity import (
+    MediaKind,
+    MediaKindInference,
+    build_media_kind_inference as _app_build_media_kind_inference,
+)
 from kurina.application.series import (
     clean_series_identity_text as _app_clean_series_identity_text,
     collect_path_identity_hints as _app_collect_path_identity_hints,
@@ -100,7 +105,7 @@ from kurina.domain.recovery import (
 )
 
 APP_NAME = "Kurina"
-APP_VERSION = "0.8.0"
+APP_VERSION = "0.8.1"
 LEGACY_APP_NAME = "Media Automator"
 
 MKVMERGE_CANDIDATES = [
@@ -221,6 +226,70 @@ def folder_looks_episodic(folder: Path) -> bool:
         if re.search(r"(?i)\bs\d{1,2}e\d{1,3}\b|\bseason[ ._-]*\d+\b|\b(?:episode|ep)[ ._-]*\d{1,4}\b", sample):
             return True
     return False
+
+
+
+def build_media_kind_inference_for_folder(script_dir: Path, folder: Path) -> MediaKindInference:
+    """Observe the selection before deciding which workflow is allowed to inspect it."""
+    files = discover_media_files(folder, limit=250)
+    preview, preview_confidence, _ranking = detect_profile_for_folder(script_dir, folder)
+    known_kind = media_kind(preview) if preview is not None and preview_confidence >= 0.90 else None
+    return _app_build_media_kind_inference(
+        files=files,
+        selected_root=folder,
+        known_kind=known_kind,
+        known_confidence=preview_confidence,
+    )
+
+
+def print_media_kind_inference(inference: MediaKindInference) -> None:
+    resolution = inference.resolution
+    if resolution.hypothesis is None:
+        print("\nMEDIA IDENTITY")
+        print("  Kurina could not form a media-type baseline.")
+        for flag in resolution.flags:
+            print(f"  ⚠ {flag.message}")
+            if flag.remedy:
+                print(f"    Remedy: {flag.remedy}")
+        return
+    kind = str(resolution.hypothesis.value or "unknown").title()
+    print("\nMEDIA IDENTITY")
+    print(f"  Baseline:   {kind}")
+    print(f"  Confidence: {resolution.confidence.value}")
+    print(f"  Action:     {resolution.action.value}")
+    for evidence in resolution.evidence:
+        if evidence.supports and evidence.weight >= 50:
+            print(f"  ✓ {evidence.message}")
+    for evidence in resolution.evidence:
+        if not evidence.supports:
+            print(f"  ⚠ {evidence.message}")
+    for flag in resolution.flags:
+        print(f"  ⚠ {flag.message}")
+        if flag.remedy:
+            print(f"    Remedy: {flag.remedy}")
+
+
+def resolve_media_kind_for_folder(script_dir: Path, folder: Path) -> Optional[MediaKind]:
+    """Resolve Series vs Movie from evidence; ask only when local evidence is insufficient."""
+    inference = build_media_kind_inference_for_folder(script_dir, folder)
+    print_media_kind_inference(inference)
+    kind = inference.kind
+    if inference.resolution.action is ResolutionAction.AUTO and kind is not None:
+        return kind
+    if inference.resolution.action is ResolutionAction.BLOCK:
+        return None
+
+    print("\nKurina needs one media-type decision before continuing.")
+    print("  1 — TV / episodic series")
+    print("  2 — Movie / feature media")
+    print("  0 — Cancel")
+    raw = input("Choose: ").strip()
+    if raw == "1":
+        return MediaKind.SERIES
+    if raw == "2":
+        return MediaKind.MOVIE
+    print("Cancelled. Nothing was changed.")
+    return None
 
 
 def portable_filename_component(value: str, *, fallback: str = "") -> str:
@@ -1172,8 +1241,41 @@ def _tvdb_series_result_titles(item: dict) -> List[str]:
     return [v for v in values if v.strip()]
 
 
+def _tvdb_series_identity_score(item: dict, hint: SeriesIdentityHint) -> float:
+    """Score a provider series against local identity evidence across all aliases.
+
+    Some TVDB records split a user's familiar title across aliases. For example,
+    one alias may contain ``Arcadia of My Youth`` while another contains
+    ``Endless Orbit SSX``. Exact-string-only matching throws away that combined
+    provider evidence, so v0.8.1 compares both individual-title similarity and
+    token coverage across the complete alias set.
+    """
+    wanted = _series_identity_key(hint.title)
+    if not wanted:
+        return 0.0
+    wanted_tokens = set(wanted.split())
+    title_keys = [_series_identity_key(name) for name in _tvdb_series_result_titles(item)]
+    title_keys = [key for key in title_keys if key]
+    if not title_keys:
+        return 0.0
+    if wanted in title_keys:
+        score = 1.0
+    else:
+        union_tokens = set().union(*(set(key.split()) for key in title_keys))
+        coverage = (len(wanted_tokens & union_tokens) / len(wanted_tokens)) if wanted_tokens else 0.0
+        best_similarity = max(difflib.SequenceMatcher(None, wanted, key).ratio() for key in title_keys)
+        score = (coverage * 0.60) + (best_similarity * 0.40)
+    if hint.year:
+        result_year = _tvdb_series_result_year(item)
+        if result_year and result_year != hint.year:
+            score -= 0.30
+        elif result_year == hint.year:
+            score += 0.05
+    return max(0.0, min(1.05, score))
+
+
 def choose_tvdb_series_from_identity(results: List[dict], hint: SeriesIdentityHint) -> Optional[dict]:
-    """Auto-select only a unique exact title (+ year when supplied) match."""
+    """Choose a unique provider identity from exact or strongly convergent evidence."""
     wanted = _series_identity_key(hint.title)
     exact: List[dict] = []
     for item in results:
@@ -1185,7 +1287,28 @@ def choose_tvdb_series_from_identity(results: List[dict], hint: SeriesIdentityHi
                 continue
         exact.append(item)
     if len(exact) == 1:
+        # Preserve the historical result object shape for exact identity matches.
+        # Composite/fuzzy evidence below annotates a copy because callers may
+        # want to explain why a non-exact match was accepted.
         return exact[0]
+
+    ranked: List[Tuple[float, dict]] = []
+    for item in results:
+        score = _tvdb_series_identity_score(item, hint)
+        if score > 0:
+            ranked.append((score, item))
+    ranked.sort(key=lambda row: row[0], reverse=True)
+    if not ranked:
+        return None
+    top_score, top = ranked[0]
+    second = ranked[1][0] if len(ranked) > 1 else 0.0
+    # Strong, unique composite evidence can auto-resolve without demanding an
+    # exact spelling. The margin prevents fuzzy provider noise from winning.
+    if top_score >= 0.84 and (top_score - second >= 0.08 or len(ranked) == 1):
+        selected = dict(top)
+        selected["_identity_match_score"] = round(top_score, 3)
+        selected["_identity_match_mode"] = "combined provider title/alias evidence"
+        return selected
     return None
 
 
@@ -3982,19 +4105,30 @@ def tvdb_search_series(token: str, query: str, limit: int = 12) -> List[dict]:
     return results
 
 
-def choose_tvdb_search_result(results: List[dict], query: str) -> Optional[dict]:
+def choose_tvdb_search_result(results: List[dict], query: str, token: str = "") -> Optional[dict]:
     if not results:
         print(f"\nNo TheTVDB series results found for {query!r}.")
-        return None
-    print(f"\nTheTVDB matches for {query!r}:")
-    for idx, item in enumerate(results, 1):
-        name = str(item.get("name") or item.get("title") or "(unnamed)")
-        year = str(item.get("year") or item.get("first_air_time") or "?")
-        lang = str(item.get("primary_language") or "?")
-        status = str(item.get("status") or "?")
-        print(f"  {idx:>2} — {name} ({year}) — {lang} — {status} — TVDB {item['_series_id']}")
+    else:
+        print(f"\nTheTVDB matches for {query!r}:")
+        for idx, item in enumerate(results, 1):
+            name = str(item.get("name") or item.get("title") or "(unnamed)")
+            year = str(item.get("year") or item.get("first_air_time") or "?")
+            lang = str(item.get("primary_language") or "?")
+            status = str(item.get("status") or "?")
+            print(f"  {idx:>2} — {name} ({year}) — {lang} — {status} — TVDB {item['_series_id']}")
+    print("   M — Enter a TheTVDB ID manually (entity-aware)")
     print("   0 — Cancel")
     raw = input("\nChoose the correct series: ").strip()
+    if raw.lower() in {"m", "manual"}:
+        manual = input("Enter TheTVDB ID: ").strip()
+        if not manual.isdigit():
+            print("Invalid TVDB ID.")
+            return None
+        selected = _manual_tvdb_entity_result(token, int(manual), expected_kind="series")
+        if selected and selected.get("_entity_type") != "series":
+            print(orange("  ◐ That TVDB ID was confirmed as a Movie, not a Series. Kurina will not reinterpret it."))
+            return None
+        return selected
     try:
         index = int(raw)
     except ValueError:
@@ -4004,6 +4138,15 @@ def choose_tvdb_search_result(results: List[dict], query: str) -> Optional[dict]
         return None
     if 1 <= index <= len(results):
         return results[index - 1]
+    # A number outside the displayed result range is treated as an explicit
+    # TVDB identity rather than an invalid menu index. This lets users paste a
+    # Series ID directly when provider search wording is awkward.
+    if token and index > 0:
+        selected = _manual_tvdb_entity_result(token, index, expected_kind="series")
+        if selected and selected.get("_entity_type") != "series":
+            print(orange("  ◐ That TVDB ID was confirmed as a Movie, not a Series. Kurina will not reinterpret it."))
+            return None
+        return selected
     print("Invalid selection.")
     return None
 
@@ -4109,6 +4252,8 @@ def create_generated_profile(script_dir: Path, search_result: dict, library_name
     cache_path = generated_metadata_dir() / f"{slug}-{series_id}.json"
 
     aliases: List[str] = [name]
+    if library_name.strip():
+        aliases.append(library_name.strip())
     aliases.extend(str(x) for x in search_result.get("aliases", []) if str(x).strip())
     aliases.extend(_translation_named_values(search_result.get("translations"), "eng"))
     dedup_aliases: List[str] = []
@@ -4192,7 +4337,7 @@ def search_add_series(script_dir: Path, token: str, initial_query: str = "", lib
         print("Cancelled.")
         return None
     results = tvdb_search_series(token, query)
-    selected = choose_tvdb_search_result(results, query)
+    selected = choose_tvdb_search_result(results, query, token)
     if not selected:
         return None
     return create_generated_profile(script_dir, selected, library_name=library_name)
@@ -4919,25 +5064,56 @@ def _movie_result_is_plausible(item: dict, guess: str) -> bool:
     return score >= threshold
 
 
-def _manual_movie_result(token: str, movie_id: int) -> Optional[dict]:
-    """Fetch and confirm an explicit TVDB movie ID entered by the user."""
-    if not token:
+def _tvdb_manual_series_result(token: str, series_id: int) -> Optional[dict]:
+    try:
+        try:
+            response = tvdb_http(f"/series/{int(series_id)}/extended?meta=translations", token=token)
+        except Exception:
+            response = tvdb_http(f"/series/{int(series_id)}/extended", token=token)
+        series = response.get("data", {}) if isinstance(response, dict) else {}
+    except Exception:
         return None
+    if not isinstance(series, dict) or not series:
+        return None
+    provider_name = str(series.get("name") or f"TVDB {series_id}").strip()
+    english = fetch_tvdb_series_presentation_title(token, int(series_id), "eng") or ""
+    display = english or provider_name
+    original_raw = series.get("originalLanguage") or series.get("original_language") or ""
+    if isinstance(original_raw, dict):
+        original_raw = original_raw.get("id") or original_raw.get("code") or original_raw.get("name") or ""
+    aliases: List[str] = []
+    for value in series.get("aliases", []) if isinstance(series.get("aliases"), list) else []:
+        if isinstance(value, dict):
+            value = value.get("name") or value.get("title") or ""
+        if str(value or "").strip():
+            aliases.append(str(value).strip())
+    aliases.extend(_translation_named_values(series.get("translations"), "eng"))
+    return {
+        "_entity_type": "series",
+        "_series_id": int(series_id),
+        "_display_name": display,
+        "name": provider_name,
+        "name_translated": display,
+        "year": series.get("year") or _tvdb_series_result_year(series),
+        "primary_language": str(original_raw or ""),
+        "type": "series",
+        "aliases": aliases,
+        "translations": series.get("translations") or {},
+        "status": series.get("status") or "",
+    }
+
+
+def _tvdb_manual_movie_result(token: str, movie_id: int) -> Optional[dict]:
     try:
         response = tvdb_http(f"/movies/{int(movie_id)}/extended?meta=translations", token=token)
         movie = response.get("data", {}) if isinstance(response, dict) else {}
-    except Exception as exc:
-        print(orange(f"  ◐ Could not load TVDB movie {movie_id}: {exc}"))
+    except Exception:
         return None
     if not isinstance(movie, dict) or not movie:
-        print(orange(f"  ◐ TVDB movie {movie_id} was not found."))
         return None
     title = _translation_title(movie.get("translations")) or str(movie.get("name") or f"TVDB {movie_id}").strip()
-    year = str(movie.get("year") or "?").strip()
-    print(f"  TVDB {movie_id}: {title} ({year})")
-    if input("  Use this movie identity? [Y/n]: ").strip().lower() not in {"", "y", "yes"}:
-        return None
-    row = {
+    return {
+        "_entity_type": "movie",
         "_movie_id": int(movie_id),
         "_display_name": title,
         "name": movie.get("name") or title,
@@ -4945,8 +5121,57 @@ def _manual_movie_result(token: str, movie_id: int) -> Optional[dict]:
         "year": movie.get("year") or "",
         "type": "movie",
         "translations": movie.get("translations") or {},
+        "primary_language": movie.get("originalLanguage") or movie.get("original_language") or "",
     }
-    return row
+
+
+def _manual_tvdb_entity_result(token: str, tvdb_id: int, expected_kind: str = "") -> Optional[dict]:
+    """Resolve a numeric TVDB ID without assuming its entity namespace.
+
+    TVDB series and movie IDs live behind different endpoints and the same
+    integer may resolve in both namespaces.  Workflow context is evidence, not
+    permission to reinterpret the user's ID silently.
+    """
+    if not token:
+        return None
+    candidates: List[dict] = []
+    series = _tvdb_manual_series_result(token, int(tvdb_id))
+    movie = _tvdb_manual_movie_result(token, int(tvdb_id))
+    if series:
+        candidates.append(series)
+    if movie:
+        candidates.append(movie)
+    if not candidates:
+        print(orange(f"  ◐ TVDB ID {tvdb_id} was not found as a Series or Movie."))
+        return None
+
+    print(f"\n  TVDB ID {tvdb_id} identity check:")
+    for idx, item in enumerate(candidates, 1):
+        kind = str(item.get("_entity_type") or "?").upper()
+        title = str(item.get("_display_name") or item.get("name") or "(unnamed)")
+        year = str(item.get("year") or "?")
+        context = " · matches current workflow" if expected_kind and item.get("_entity_type") == expected_kind else ""
+        print(f"  {idx} — {kind} — {title} ({year}){context}")
+    print("  0 — Cancel")
+
+    # If the same integer exists in more than one TVDB namespace, require an
+    # explicit choice. Workflow context is evidence, not authority to reinterpret
+    # an ambiguous ID. A single existing entity may use Return as confirmation.
+    default = "1" if len(candidates) == 1 else ""
+    prompt = f"Choose intended TVDB entity{f' [Return = {default}]' if default else ''}: "
+    raw = input(prompt).strip() or default
+    try:
+        index = int(raw)
+    except ValueError:
+        return None
+    if index == 0:
+        return None
+    return candidates[index - 1] if 1 <= index <= len(candidates) else None
+
+
+def _manual_movie_result(token: str, movie_id: int) -> Optional[dict]:
+    """Backward-compatible entry point; numeric IDs are now entity-aware."""
+    return _manual_tvdb_entity_result(token, movie_id, expected_kind="movie")
 
 
 def _choose_movie_result(results: List[dict], guess: str, year: str, token: str = "") -> Optional[dict]:
@@ -4980,11 +5205,11 @@ def _choose_movie_result(results: List[dict], guess: str, year: str, token: str 
                 year_label = item.get("year") or "?"
                 hint = " · best match" if idx == 1 else ""
                 print(f"  {idx} — {item['_display_name']} ({year_label}) — TVDB {item['_movie_id']}{hint}")
-            print("  M — Enter TheTVDB movie ID manually")
+            print("  M — Enter TheTVDB ID manually (Series or Movie)")
             print("  0 — Skip")
             raw = input("Choose the correct movie: ").strip()
             if raw.lower() == "m":
-                manual = input("Enter TheTVDB movie ID: ").strip()
+                manual = input("Enter TheTVDB ID: ").strip()
                 return _manual_movie_result(token, int(manual)) if manual.isdigit() else None
             try:
                 number = int(raw)
@@ -4998,8 +5223,8 @@ def _choose_movie_result(results: List[dict], guess: str, year: str, token: str 
         print(f"\nNo high-confidence TheTVDB match was found for {guess!r}.")
         print(f"Kurina discarded {len(ranked)} unrelated fuzzy result(s).")
 
-    print("  Enter a TheTVDB movie ID directly (for example: 370)")
-    print("  M — Enter TheTVDB movie ID manually")
+    print("  Enter a TheTVDB ID directly (Kurina will verify Series vs Movie)")
+    print("  M — Enter TheTVDB ID manually (Series or Movie)")
     print("  0 — Skip")
     raw = input("Choose / TVDB ID: ").strip().lower()
     if raw in {"0", "skip"}:
@@ -5008,7 +5233,7 @@ def _choose_movie_result(results: List[dict], guess: str, year: str, token: str 
         return _manual_movie_result(token, int(raw))
     if raw != "m":
         return None
-    manual = input("Enter TheTVDB movie ID: ").strip()
+    manual = input("Enter TheTVDB ID: ").strip()
     return _manual_movie_result(token, int(manual)) if manual.isdigit() else None
 
 def _movie_original_language(movie: dict, fallback: str = "") -> str:
@@ -5311,7 +5536,7 @@ def movie_collection_workflow(script_dir: Path, folder: Path, remux: bool) -> in
     if not files:
         print("No supported movie media files were found.")
         return 0
-    print("\nNo episodic numbering was detected; Kurina is treating this selection as movie media.")
+    print("\nMedia identity resolved as Movie / feature media.")
     print(f"Movie candidates: {len(files)}")
     try:
         token = get_tvdb_token()
@@ -5331,6 +5556,18 @@ def movie_collection_workflow(script_dir: Path, folder: Path, remux: bool) -> in
             if not chosen:
                 print(orange("  ◐ No movie identity was selected; this file was left unchanged."))
                 continue
+
+            if chosen.get("_entity_type") == "series":
+                print(green("  ✓ The entered TVDB ID is a Series. Kurina will reroute the selected folder to the series workflow."))
+                profile = create_generated_profile(script_dir, chosen, library_name=folder.name)
+                if not profile:
+                    return 0
+                try:
+                    update_profile_metadata(script_dir, profile, token)
+                except Exception as exc:
+                    print(f"ERROR caching TheTVDB series metadata: {exc}")
+                    return 0
+                return media_workflow(script_dir, folder) if remux else assess_existing_library(script_dir, folder)
 
             print("  Loading movie metadata…")
             profile = create_movie_profile(script_dir, token, chosen)
@@ -6044,12 +6281,20 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         if library_root is None:
             print("Cancelled. Nothing was changed.")
             return 0
-    preview, preview_confidence, _preview_ranking = detect_profile_for_folder(script_dir, library_root)
-    if not folder_looks_episodic(library_root) and not (preview is not None and media_kind(preview) == "series" and preview_confidence >= 0.90):
+    resolved_kind = resolve_media_kind_for_folder(script_dir, library_root)
+    if resolved_kind is None:
+        return 0
+    if resolved_kind is MediaKind.MOVIE:
         return movie_collection_workflow(script_dir, library_root, remux=False)
 
     profile = resolve_assessment_profile(script_dir, library_root)
     if not profile:
+        print("\nKurina could not confirm the Series identity from the available evidence.")
+        print("This does not prove the selection is a Movie; it only means the Series hypothesis remains unresolved.")
+        print("  1 — Re-evaluate this selection as Movie / feature media")
+        print("  0 — Stop and review the source / metadata")
+        if input("Choose [0]: ").strip() == "1":
+            return movie_collection_workflow(script_dir, library_root, remux=False)
         return 0
     profile = apply_media_policy(profile)
     if media_kind(profile) == "series" and not require_valid_series_profile(profile):
@@ -10092,12 +10337,20 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
         print("That folder is inside Kurina Output. Use Assess for managed output, or choose the downloaded/source folder you want to remux.")
         return 0
 
-    preview, preview_confidence, _preview_ranking = detect_profile_for_folder(script_dir, input_root)
-    if not folder_looks_episodic(input_root) and not (preview is not None and media_kind(preview) == "series" and preview_confidence >= 0.90):
+    resolved_kind = resolve_media_kind_for_folder(script_dir, input_root)
+    if resolved_kind is None:
+        return 0
+    if resolved_kind is MediaKind.MOVIE:
         return movie_collection_workflow(script_dir, input_root, remux=True)
 
     profile = resolve_remux_profile(script_dir, input_root)
     if not profile:
+        print("\nKurina could not confirm the Series identity from the available evidence.")
+        print("This does not prove the selection is a Movie; it only means the Series hypothesis remains unresolved.")
+        print("  1 — Re-evaluate this selection as Movie / feature media")
+        print("  0 — Stop and review the source / metadata")
+        if input("Choose [0]: ").strip() == "1":
+            return movie_collection_workflow(script_dir, input_root, remux=True)
         return 0
     if not maybe_prompt_japanese_series_presentation(profile, input_root):
         return 0

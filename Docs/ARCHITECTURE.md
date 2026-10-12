@@ -33,7 +33,7 @@ A unique highest score is not automatically confidence. Strong contradictions an
 
 ## First vertical slice: episode identity
 
-`kurina/application/episode_identity.py` owns the new numeric-batch interpretation contract:
+`kurina/application/episode_identity.py` owns the numeric-batch interpretation contract:
 
 ```text
 Resolved series + 01.mkv, no structural Season folder
@@ -46,6 +46,14 @@ Resolved series + Season 03/01.mkv
 The application layer validates the baseline against provider episode maps, supports partial/non-contiguous batches, blocks duplicate identities, and exposes provider-range contradictions as structured red flags. Embedded media can raise a blocker only when it positively names another known series; absence of a redundant show token is not a contradiction.
 
 The compatibility runtime consumes this result and still owns effects while the strangler refactor proceeds. Explicit legacy identity grammar remains valid and takes precedence when present.
+
+## Second vertical slice: media identity / workflow routing
+
+`kurina/application/media_identity.py` owns the v0.8.1 Series-vs-Movie baseline. The old top-level `folder_looks_episodic()` gate no longer decides which workflow is allowed to inspect a selection. Media Kind is inferred from local observations such as explicit episode grammar, structural Season folders, repeated numeric/numbered release patterns, known-profile identity and single-feature structure.
+
+A numeric TheTVDB ID is treated as `(provider, entity type, id)`, not an untyped integer. Manual IDs are checked against Series and Movie namespaces; namespace collisions require an explicit user choice. A Series identity discovered from an accidentally-entered Movie path reroutes the selected root rather than reinterpreting the number.
+
+This enforces the architectural invariant: **classification emerges from evidence; classification does not constrain the evidence Kurina is allowed to inspect.**
 
 ## Consequence-aware safety
 
@@ -70,9 +78,9 @@ Repeated file-level symptoms that share one root cause are grouped at batch leve
 
 ## Migration boundary
 
-v0.8.0 intentionally migrates episode identity first. Track classification/selection, assessment and Recovery still contain specialised reasoning paths. They are migration targets, not silently rewritten behaviour. The protected media execution core remains frozen while intelligence is extracted around it.
+v0.8.0 migrated episode identity first; v0.8.1 adds Media Kind / provider-entity routing. Track classification/selection, assessment and Recovery still contain specialised reasoning paths. They are migration targets, not silently rewritten behaviour. The protected media execution core remains frozen while intelligence is extracted around it.
 
-See `INFERENCE AUDIT v0.8.0.md` for the whole-product review and migration priorities.
+See `INFERENCE AUDIT v0.8.0.md` for the whole-product review and `MEDIA IDENTITY RESOLUTION v0.8.1.md` for the second vertical slice.
 
 ---
 

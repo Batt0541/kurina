@@ -1,6 +1,18 @@
 KURINA VERSION HISTORY
 ======================
 
+v0.8.1 — Media Identity Resolution
+----------------------------------
+- Moves Series-vs-Movie workflow routing onto the v0.8 Evidence / Hypothesis / Resolution model instead of the legacy SxxEyy-only episodic gate.
+- Recognises numeric-only and repeated numbered-release batches as Series evidence before a profile exists.
+- Makes manual TheTVDB IDs entity-aware: Series and Movie namespaces are checked independently and namespace collisions require explicit confirmation.
+- Series search accepts direct TVDB IDs; Movie mode can reroute a confirmed Series identity back through the Series workflow.
+- Adds strong unique composite provider-title/alias matching for awkward records such as Arcadia of My Youth: Endless Orbit SSX.
+- Persists the selected local folder title as a generated Series detection alias.
+- Keeps a deliberate Series→Movie re-evaluation path when Series identity cannot be confirmed, avoiding workflow dead ends.
+- Protected remux / validation / atomic-processing core remains hash-identical to v0.8.0.
+- 188 automated tests pass in the development build; final package validation recorded separately.
+
 v0.8.0 — Evidence, Confidence & Resolution Foundation
 ------------------------------------------------------
 - Introduced deterministic Evidence / Hypothesis / RiskFlag / Resolution primitives with claim-scoped confidence and AUTO / ASK / BLOCK outcomes.

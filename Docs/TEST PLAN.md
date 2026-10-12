@@ -268,3 +268,57 @@ Expected:
 - Typed workflow outcome states.
 - Decision persistence provenance (user choice vs inference vs heuristic/profile).
 - Recovery convergence onto the shared inference vocabulary.
+
+## v0.8.1 — Media Identity Resolution
+
+### Acceptance contract
+
+Media Kind is evidence, not a precondition. Remux and Assess must resolve a
+Series/Movie hypothesis before routing, and the legacy `folder_looks_episodic()`
+helper must not be the top-level routing gate.
+
+### Required regressions
+
+- `Arcadia of My Youth - Endless Orbit SSX/01.mkv ... 22.mkv` resolves local
+  Media Kind = Series without requiring an existing profile.
+- Numbered release names such as `... - 01 [1080p].mkv` are Series evidence when
+  repeated coherently across the batch.
+- A single ordinary feature file with no episodic evidence retains the Movie
+  baseline.
+- A heterogeneous multi-file movie collection is ASK rather than silently
+  classified as Series.
+- A high-confidence known Series profile remains strong Series evidence even if
+  the selected episode filename itself is unusual.
+- Arcadia's local title may resolve a unique TVDB candidate from combined aliases
+  rather than requiring one exact provider string.
+- Manual numeric TVDB IDs query Series and Movie namespaces separately.
+- If the same integer exists in both namespaces there is no workflow-based
+  default; explicit user choice is required.
+- A Series ID entered while in Movie context is not reinterpreted as a Movie ID.
+- Series search accepts a direct TVDB ID outside displayed result indices.
+- Remux and Assess top-level source code routes through
+  `resolve_media_kind_for_folder` and no longer checks
+  `folder_looks_episodic(...)` as the Series/Movie gate.
+- Package/runtime version reports 0.8.1.
+
+### Compatibility / safety
+
+- All historical v0.5–v0.8.0 regressions remain active.
+- Protected `build_mkvmerge_command()`, `validate_output()` and `process_plan()`
+  hashes must remain identical to v0.8.0.
+- Domain/application layers must not import `kurina.engine.runtime`.
+- Source immutability, network read-only policy and v0.7.2 batch-integrity gate
+  remain unchanged.
+
+### Real-media acceptance
+
+Use TVDB Series 79765 / Arcadia of My Youth: Endless Orbit SSX:
+
+1. select the same source root that v0.8.0 sent to Movie mode;
+2. confirm Kurina reports a Series media-kind baseline or asks a meaningful
+   Series/Movie question rather than silently entering Movie;
+3. verify automatic provider matching if available;
+4. if needed, enter `79765` and verify Series 79765 is explicitly shown/selected;
+5. confirm Kurina never silently substitutes Movie 79765;
+6. continue through normal episode mapping, track review, Remux and batch
+   verification.

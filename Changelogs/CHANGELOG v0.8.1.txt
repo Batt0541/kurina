@@ -1,0 +1,78 @@
+KURINA v0.8.1 — MEDIA IDENTITY RESOLUTION
+==========================================
+
+Why this release
+----------------
+Arcadia of My Youth: Endless Orbit SSX exposed a circular routing problem in
+v0.8.0. Kurina could reason about episode identity only after the top-level
+workflow had already decided whether a selection was Series or Movie. The old
+router used a narrow SxxEyy/Season/Episode grammar, so a new episodic series
+could be sent to Movie mode before the stronger v0.8 inference layer was allowed
+to inspect it. A manually entered TVDB Series ID was then looked up as a Movie
+ID because the workflow had already made that decision.
+
+Core architectural change
+-------------------------
+- Added `kurina/application/media_identity.py` as the second vertical slice of
+  the Evidence / Confidence / Resolution architecture.
+- Series vs Movie is now a hypothesis resolved from observations rather than a
+  hard prerequisite that limits which evidence Kurina may inspect.
+- Top-level Remux and Assess no longer use `folder_looks_episodic()` as the
+  workflow-routing gate.
+- Local media-kind evidence includes:
+  * known high-confidence profile identity;
+  * explicit SxxEyy / 1x01 / Episode / Ep grammar;
+  * structural multilingual Season folders;
+  * repeated numeric-only episode batches;
+  * repeated numbered release grammars such as `Show - 01 [1080p]`;
+  * single-file/no-episodic-structure movie baseline;
+  * ambiguous heterogeneous multi-file selections remain ASK, not guesses.
+- If a Series hypothesis cannot ultimately be confirmed, Kurina explains that
+  the hypothesis remains unresolved and lets the user explicitly re-evaluate
+  the selection as Movie media instead of ending silently.
+
+TheTVDB entity identity
+-----------------------
+- Numeric TVDB IDs are now entity-aware. Kurina checks both Series and Movie
+  namespaces rather than interpreting the number according to the workflow it
+  happened to enter.
+- When the same integer resolves in both namespaces, Kurina shows both entities
+  and requires an explicit choice. Workflow context is shown as evidence but is
+  deliberately not used as an automatic default.
+- Series search now accepts a TVDB ID directly as well as through the manual-ID
+  option.
+- If Movie mode receives a manually confirmed Series identity, Kurina creates/
+  caches the Series profile and reroutes the selected root through the Series
+  workflow rather than feeding the ID into `/movies/{id}`.
+
+Series-provider matching
+------------------------
+- Folder-path identity matching is no longer exact-string-only after local
+  profiles fail.
+- A unique strong TVDB result may be accepted when the selected folder title is
+  jointly supported across provider titles/aliases. This handles records such as
+  `Arcadia of My Youth: Endless Orbit SSX`, where TVDB may expose complementary
+  aliases (`Endless Orbit SSX`, `Arcadia of My Youth: Infinite Course SSX`,
+  romaji, etc.) rather than one exact local spelling.
+- Exact title/alias matching remains strongest and retains its historical result
+  shape/behaviour.
+- The selected local folder title is persisted as a detection alias for newly
+  generated Series profiles so the same source is easier to recognise later.
+
+Safety / compatibility
+----------------------
+- Provider entity type is never silently changed to satisfy the active workflow.
+- Ambiguous Series-vs-Movie local evidence asks the user rather than guessing.
+- No source-mutation policy changes.
+- Protected `build_mkvmerge_command()`, `validate_output()` and `process_plan()`
+  remain SHA-256 identical to v0.8.0.
+- v0.7.2 batch integrity and v0.8.0 episode-identity inference remain intact.
+
+Tests
+-----
+- 188 automated tests pass in the development tree.
+- New v0.8.1 regressions cover Arcadia-style numeric batches, numbered release
+  filenames, single-feature movie baseline, heterogeneous movie collections,
+  known-profile routing, composite TVDB alias evidence, entity-aware numeric
+  IDs, ambiguous ID namespace safety, direct Series-ID entry, top-level routing
+  integration and version consistency.

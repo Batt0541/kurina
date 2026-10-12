@@ -1,128 +1,142 @@
-KURINA v0.8.0 — EVIDENCE, CONFIDENCE & RESOLUTION FOUNDATION
-==============================================================
+KURINA v0.8.1 — MEDIA IDENTITY RESOLUTION
+==========================================
 
-Kurina v0.8.0 changes how Kurina reasons before it acts.
+Kurina v0.8.1 extends the v0.8 Evidence / Confidence / Resolution foundation
+one level upward: Kurina now reasons about whether a selected root is a Series or
+Movie before committing to a workflow.
 
-The core principle is now:
+The architectural rule is:
 
-  BASELINE → LOOK FOR CONTRADICTIONS → RESOLVE → AUTO / ASK / BLOCK
-
-Kurina should not dead-end merely because a common media convention is not
-spelled out redundantly in every filename. It should form the most reasonable
-interpretation from the available context, actively search for red flags, and
-only stop when the unresolved risk actually matters.
+  CLASSIFICATION MUST EMERGE FROM EVIDENCE.
+  CLASSIFICATION MUST NOT DECIDE WHAT EVIDENCE KURINA MAY INSPECT.
 
 
-THE DRAGON BALL GT CASE THAT MOTIVATED v0.8.0
-----------------------------------------------
+THE ARCADIA CASE THAT MOTIVATED v0.8.1
+---------------------------------------
 
-A source such as:
+TheTVDB Series 79765 is:
 
-  Dragon Ball GT/
+  Arcadia of My Youth: Endless Orbit SSX
+
+A new/unconfigured episodic folder could previously fail the old top-level
+router if its files did not contain the narrow S01E01 / Season / Episode grammar.
+Kurina could enter Movie mode before the stronger v0.8 inference system ran.
+
+If the user then entered TVDB ID 79765, Movie mode called the Movie endpoint and
+could retrieve a completely unrelated Movie with the same integer ID.
+
+The number itself was never the full identity. The correct identity is:
+
+  TheTVDB + Series + 79765
+
+v0.8.1 fixes both sides of that problem.
+
+
+MEDIA KIND IS NOW AN INFERENCE CLAIM
+-------------------------------------
+
+Kurina first observes the selected files/path and forms Series/Movie hypotheses.
+
+Strong Series evidence can include:
+
+  - S01E01 / 1x01 / Episode / Ep grammar
+  - structural Season / Saison / Staffel / Temporada / etc. folders
+  - 01.mkv, 02.mkv ... numeric episode batches
+  - repeated release numbering such as Show - 01 [1080p]
+  - a high-confidence known Series profile
+
+Strong Movie evidence can include:
+
+  - one ordinary media file with no episodic structure
+  - a high-confidence known Movie profile
+
+A multi-file selection with no coherent episodic pattern is not silently forced
+into either interpretation. Kurina asks whether it is a Series or Movie
+collection.
+
+Example:
+
+  Arcadia of My Youth - Endless Orbit SSX/
     01.mkv
     02.mkv
     ...
-    64.mkv
+    22.mkv
 
-now has the natural baseline interpretation:
-
-  series folder = Dragon Ball GT
-  no structural Season folder
-  numeric filename = absolute episode number
-
-Therefore:
-
-  01.mkv → Absolute Episode 1
-  02.mkv → Absolute Episode 2
-  ...
-  64.mkv → Absolute Episode 64
-
-Kurina validates those claims against the resolved provider episode map. If the
-mapping is supported and no strong contradiction exists, it continues
-automatically.
-
-If the same files instead live under:
-
-  Dragon Ball GT/
-    Season 03/
-      01.mkv
-      02.mkv
-
-then the structural Season context changes the baseline:
-
-  01.mkv → S03E01
-  02.mkv → S03E02
-
-Season/Saison/Staffel/Temporada/Stagione/Seizoen/etc. are recognised as
-structural season labels.
+now produces a Series baseline before provider identity is resolved.
 
 
-RED FLAGS, NOT GENERIC DEAD ENDS
----------------------------------
+TVDB IDS ARE ENTITY-AWARE
+--------------------------
 
-The baseline is only a hypothesis until evidence is checked. Examples of red
-flags include:
+When a numeric TVDB ID is entered manually, Kurina checks Series and Movie
+namespaces rather than assuming the namespace from the active workflow.
 
-- a numeric episode lies outside the selected provider episode map;
-- multiple files claim the same episode identity;
-- embedded media positively names a different configured series;
-- the numeric range/count extends beyond the provider mapping.
+If the integer exists in both namespaces, Kurina shows both:
 
-A blocker must explain:
+  SERIES — Arcadia of My Youth: Endless Orbit SSX (1982)
+  MOVIE  — [different title]
 
-  WHAT Kurina thinks
-  WHY it thinks it
-  WHAT contradicts or worries it
-  WHAT the user can do to unblock the operation
+and requires an explicit choice. There is deliberately no workflow-based default
+when both identities exist.
 
-Absence of redundant evidence is not itself a contradiction. For example, an
-embedded container title that simply omits the series name does not invalidate
-a series identity already established from the selected folder.
+If Movie mode receives a confirmed Series identity, Kurina reroutes the selected
+folder through the Series workflow instead of treating the ID as a Movie.
+
+Series search also accepts a TVDB ID directly, so the user does not need a
+perfect provider search string when the stable Series ID is already known.
 
 
-CLAIM-SCOPED CONFIDENCE
+PROVIDER ALIAS EVIDENCE
 ------------------------
 
-Kurina no longer needs one vague global confidence number. Different concerns
-can have different resolutions at the same time:
+Exact title/alias matching remains strongest. v0.8.1 also understands one useful
+provider pattern: a local title can be strongly supported across multiple aliases
+on the same Series record.
 
-  Series identity       HIGH / CERTAIN
-  Episode identity      HIGH
-  English audio choice  USER DECISION REQUIRED
-  Output safety         CERTAIN
+For example, a provider record may expose both:
 
-An unresolved English dub preference therefore cannot make a known episode
-identity look uncertain. Kurina should continue until it reaches the exact
-claim that genuinely needs a decision.
+  Endless Orbit SSX
+  Arcadia of My Youth: Infinite Course SSX
+
+while the local folder says:
+
+  Arcadia of My Youth: Endless Orbit SSX
+
+Kurina can combine that title/alias evidence when the result is unique and has a
+clear margin over alternatives. This is not permission for arbitrary fuzzy
+matching.
+
+The selected folder title is also persisted as a detection alias on a newly
+generated Series profile so subsequent runs are easier to recognise.
 
 
-WHAT v0.8.0 MIGRATES
----------------------
+v0.8.0 EPISODE IDENTITY REMAINS INTACT
+---------------------------------------
 
-This is the first vertical slice of the new inference architecture.
+Once Series identity is resolved, the v0.8.0 episode inference rules still apply:
 
-New pure-domain/application components:
+  Series folder + 01.mkv
+    → absolute episode 1 baseline
 
-  kurina/domain/inference.py
-    Evidence
-    Hypothesis
-    RiskFlag
-    Resolution
-    Confidence
-    ResolutionAction
+  Season 03/01.mkv
+    → S03E01 baseline
 
-  kurina/application/episode_identity.py
-    numeric-batch episode inference
-    Season-folder context
-    provider-map validation
-    explicit contradiction detection
+Those baselines are validated against provider episode mappings and checked for
+contradictions before processing.
 
-The validated remux engine remains protected. v0.8.0 changes the intelligence
-that feeds the engine, not the low-level MKVToolNix execution contract.
 
-Track selection, assessment and recovery still contain older specialised
-reasoning paths. They are documented migration targets for later v0.8.x builds;
-they are not silently rewritten in this release.
+NO SILENT DEAD END
+-------------------
+
+If the local baseline says Series but Kurina cannot ultimately confirm a Series
+identity, it now explains that the Series hypothesis remains unresolved and
+offers a deliberate re-evaluation as Movie media.
+
+Likewise, a manual TVDB Series identity encountered from Movie mode can reroute
+back to Series.
+
+The user should not be trapped because an early classifier guessed the wrong
+workflow.
 
 
 SAFETY INVARIANTS RETAINED
@@ -137,29 +151,30 @@ SAFETY INVARIANTS RETAINED
 - Stable provider identity remains separate from library presentation.
 - SMB/Windows-safe canonical naming remains enforced.
 - Recovery remains read-only.
+- The protected MKVToolNix command builder, validator and atomic processor are
+  unchanged from v0.8.0.
 
 
 REAL-MEDIA ACCEPTANCE FOR THIS BUILD
-------------------------------------
+-------------------------------------
 
-The most valuable first test is the Dragon Ball GT source that previously
-failed:
+The most valuable test is the Arcadia source that exposed the issue.
 
-  Dragon Ball GT/01.mkv ... 64.mkv
+Expected behaviour:
 
-Expected pre-flight behaviour:
-
-  ✓ Series: Dragon Ball GT
-  ✓ Numeric-only batch recognised
-  ✓ Baseline: numeric filename = absolute episode
-  ✓ 64 episode identities mapped against provider metadata
-
-Because Episode 1 is then known, Kurina's existing series-baseline source review
-should be able to ask for the English audio/subtitle editorial choices where
-multiple viable sources genuinely compete.
+  1. Kurina recognises the selected folder as Series / episodic media before
+     entering Movie mode.
+  2. It searches Series metadata using the folder evidence.
+  3. If automatic provider matching is still insufficient, entering 79765 is
+     treated as an entity-aware TVDB ID.
+  4. Kurina shows / confirms Series 79765 rather than silently calling Movie
+     79765.
+  5. Normal episode identity, track-source decisions, Remux validation and batch
+     integrity continue as usual.
 
 See:
+  Docs/MEDIA IDENTITY RESOLUTION v0.8.1.md
   Docs/INFERENCE AUDIT v0.8.0.md
   Docs/ARCHITECTURE.md
   Docs/TEST PLAN.md
-  Docs/VALIDATION v0.8.0.txt
+  Docs/VALIDATION v0.8.1.txt

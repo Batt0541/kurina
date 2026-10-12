@@ -1,0 +1,94 @@
+KURINA v0.8.1 — VALIDATION
+==========================
+
+Release theme
+-------------
+Media Identity Resolution — Series vs Movie becomes an evidence-backed claim,
+and manual TheTVDB IDs become entity-aware.
+
+Automated regression suite
+--------------------------
+188 tests passing in the development tree.
+
+v0.8.1-specific coverage includes:
+- Arcadia-style 01.mkv ... 22.mkv under a new/unconfigured folder resolves local
+  Media Kind = Series before provider profile resolution.
+- Repeated numbered-release names such as `Show - 01 [1080p]` are recognised as
+  Series evidence without SxxEyy syntax.
+- A single ordinary file retains the Movie baseline.
+- A heterogeneous multi-file movie collection remains ASK rather than being
+  silently classified as Series.
+- High-confidence known Series profiles remain strong routing evidence.
+- Arcadia's local title can resolve a unique TVDB Series through combined
+  provider-title/alias evidence when no single alias exactly equals the folder.
+- Numeric TVDB IDs are checked against Series and Movie namespaces.
+- Namespace collisions have no workflow-based default; the user must choose.
+- A Series identity entered from Movie context is preserved as Series rather
+  than silently passed to the Movie endpoint.
+- Series search accepts a direct TVDB ID outside displayed result indices.
+- Remux and Assess use `resolve_media_kind_for_folder` rather than
+  `folder_looks_episodic()` as the top-level workflow-routing gate.
+- Package/runtime version consistency is 0.8.1.
+
+Protected processing core
+-------------------------
+The following function SHA-256 values are identical to v0.8.0:
+
+build_mkvmerge_command()
+  02aaf5faaf15327435d58c918709848379fe6bafd3feec5188d5722ce4cc6c00
+
+validate_output()
+  d51953f370a5c7fbc0e139b091b30fd7fab9bd081b2531152a359cebe3f2873e
+
+process_plan()
+  08976e2795da17b4a7638de5d4d5de61eabe26276163f733c703738141a1a4ad
+
+Static validation
+-----------------
+✓ All Kurina Python modules compile.
+✓ All 11 bundled profile JSON files parse.
+✓ RUN_KURINA.command passes shell syntax validation.
+✓ Package and runtime both report 0.8.1.
+✓ Domain/application modules do not import the compatibility runtime.
+✓ Domain/application modules contain no Terminal input()/print() effects.
+
+Architectural boundary
+----------------------
+`kurina/application/media_identity.py` is pure local Media Kind reasoning.
+`kurina/domain/inference.py` remains the shared evidence/resolution vocabulary.
+The compatibility runtime consumes the resolution and still owns provider I/O,
+Terminal interaction and workflow effects during the strangler migration.
+
+Safety retained
+---------------
+✓ Source media immutability unchanged.
+✓ Mounted network/NAS read-only policy unchanged.
+✓ v0.7.2 expected-vs-actual batch integrity unchanged.
+✓ v0.8.0 episode identity inference unchanged.
+✓ Protected MKVToolNix execution / validation core unchanged.
+✓ Ambiguous TVDB entity namespace is explicit rather than workflow-defaulted.
+
+Final package validation
+------------------------
+The final ZIP was extracted into a fresh directory and the full suite was rerun
+from that exact packaged copy:
+
+  Ran 188 tests
+  OK
+
+ZIP integrity also passes. The extracted launcher retains its executable bit;
+all 11 profile JSON files parse; shell syntax, Python compilation, architecture
+boundaries and package/runtime version consistency all pass from the fresh copy.
+
+Real-media acceptance still required
+------------------------------------
+The user's Arcadia source is not present in the build environment. The synthetic
+regressions cover the media-kind and TVDB-entity failure class, but the real
+acceptance test should confirm:
+
+1. the same Arcadia root no longer enters Movie mode prematurely;
+2. Series 79765 is found automatically from title/alias evidence when possible;
+3. if manual ID is needed, 79765 is shown/confirmed as a Series identity and is
+   never silently reinterpreted as Movie 79765;
+4. the normal episode-map, track-choice, Remux validation and batch-integrity
+   workflows continue unchanged.

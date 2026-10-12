@@ -231,8 +231,10 @@ class KurinaV080EvidenceResolutionTests(unittest.TestCase):
     def test_v080_version_is_consistent(self):
         import kurina
         from kurina.engine import runtime
-        self.assertEqual(kurina.__version__, "0.8.0")
-        self.assertEqual(runtime.APP_VERSION, "0.8.0")
+        # Historical v0.8 regressions remain active across v0.8.x releases;
+        # the invariant is package/runtime consistency, not a frozen patch number.
+        self.assertEqual(kurina.__version__, runtime.APP_VERSION)
+        self.assertTrue(kurina.__version__.startswith("0.8."))
 
 
 if __name__ == "__main__":

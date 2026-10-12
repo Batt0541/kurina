@@ -22,6 +22,9 @@ __all__ = [
     "is_season_folder",
     "series_identity_key",
     "trusted_identity_titles",
+    "MediaKind",
+    "MediaKindInference",
+    "build_media_kind_inference",
 ]
 
 from .episode_identity import (
@@ -29,3 +32,5 @@ from .episode_identity import (
     build_episode_batch_inference, embedded_series_conflict, known_series_alias_map,
     numeric_episode_number, parse_season_number, season_context_for_path,
 )
+
+from .media_identity import MediaKind, MediaKindInference, build_media_kind_inference
