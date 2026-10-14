@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kurina v0.8.1
+"""Kurina v0.8.2
 
 Conservative MKV normaliser for macOS + MKVToolNix.
 
@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from kurina.application.contracts import validate_series_profile_contract
+from kurina.application.discovery import build_discovery_manifest as _app_build_discovery_manifest
 from kurina.application.episode_identity import (
     EpisodeBatchInference,
     absolute_to_season_episode as _app_absolute_to_season_episode,
@@ -65,6 +66,7 @@ from kurina.application.series import (
     is_generic_series_context as _app_is_generic_series_context,
     series_identity_key as _app_series_identity_key,
 )
+from kurina.domain.discovery import DiscoveryManifest
 from kurina.domain.identity import EvidenceKind, SeriesIdentityHint
 from kurina.domain.inference import ResolutionAction, RiskSeverity
 from kurina.domain.media import EpisodeIdentity, EpisodePlan, ExpectedEpisode, TitleDB, Track
@@ -105,7 +107,7 @@ from kurina.domain.recovery import (
 )
 
 APP_NAME = "Kurina"
-APP_VERSION = "0.8.1"
+APP_VERSION = "0.8.2"
 LEGACY_APP_NAME = "Media Automator"
 
 MKVMERGE_CANDIDATES = [
@@ -121,6 +123,7 @@ MKVEXTRACT_CANDIDATES = [
 ]
 
 _SUBTITLE_EVENT_CACHE: Dict[Tuple[str, int, int, int], Optional[int]] = {}
+_DISCOVERY_MANIFEST_CACHE: Dict[Path, DiscoveryManifest] = {}
 
 # Canonical two-letter language codes used internally.
 LANG_ALIASES = {
@@ -229,9 +232,65 @@ def folder_looks_episodic(folder: Path) -> bool:
 
 
 
+def _discovery_root_key(folder: Path) -> Path:
+    try:
+        return folder.resolve()
+    except OSError:
+        return folder
+
+
+def discovery_manifest_for_folder(folder: Path, files: Optional[List[Path]] = None) -> DiscoveryManifest:
+    """Return the collection-first filesystem snapshot for one selected root.
+
+    The first pass walks names/paths only; it never opens media containers.  Later
+    stages reuse those exact observations (or a filtered subset of them) instead
+    of inventing their own filename grammar.
+    """
+    key = _discovery_root_key(folder)
+    if files is None:
+        cached = _DISCOVERY_MANIFEST_CACHE.get(key)
+        if cached is not None:
+            return cached
+        discovered = discover_media_files(folder)
+        manifest = _app_build_discovery_manifest(selected_root=folder, files=discovered)
+        _DISCOVERY_MANIFEST_CACHE[key] = manifest
+        return manifest
+
+    requested = list(files)
+    cached = _DISCOVERY_MANIFEST_CACHE.get(key)
+    if cached is not None:
+        cached_keys = {_discovery_root_key(path) for path in cached.files}
+        requested_keys = {_discovery_root_key(path) for path in requested}
+        if cached_keys == requested_keys:
+            return cached
+    # Profile-aware scanning may filter extras after the initial discovery pass.
+    # Rebuild the grammar from the already selected file paths without another
+    # filesystem walk or deep media inspection.
+    return _app_build_discovery_manifest(selected_root=folder, files=requested)
+
+
+def print_discovery_manifest(manifest: DiscoveryManifest) -> None:
+    print("\nDISCOVERY")
+    print(f"  Media files: {manifest.media_file_count}")
+    grammar = manifest.episode_grammar
+    if grammar is not None:
+        print(f"  Batch grammar: {grammar.common_template}")
+        values = sorted(set(grammar.episode_numbers.values()))
+        if values:
+            print(
+                f"  Episode ordinal candidates: {grammar.covered_files}/{grammar.total_files} "
+                f"· range {values[0]}–{values[-1]} · {grammar.unique_numbers} distinct"
+            )
+        for reason in grammar.reasons[:3]:
+            print(f"  ✓ {reason}")
+    else:
+        print("  No single repeated episode-ordinal grammar was inferred from filenames.")
+
+
 def build_media_kind_inference_for_folder(script_dir: Path, folder: Path) -> MediaKindInference:
-    """Observe the selection before deciding which workflow is allowed to inspect it."""
-    files = discover_media_files(folder, limit=250)
+    """Observe the entire selection before deciding which workflow may inspect it."""
+    manifest = discovery_manifest_for_folder(folder)
+    files = manifest.files
     preview, preview_confidence, _ranking = detect_profile_for_folder(script_dir, folder)
     known_kind = media_kind(preview) if preview is not None and preview_confidence >= 0.90 else None
     return _app_build_media_kind_inference(
@@ -239,6 +298,7 @@ def build_media_kind_inference_for_folder(script_dir: Path, folder: Path) -> Med
         selected_root=folder,
         known_kind=known_kind,
         known_confidence=preview_confidence,
+        discovery_manifest=manifest,
     )
 
 
@@ -270,7 +330,9 @@ def print_media_kind_inference(inference: MediaKindInference) -> None:
 
 
 def resolve_media_kind_for_folder(script_dir: Path, folder: Path) -> Optional[MediaKind]:
-    """Resolve Series vs Movie from evidence; ask only when local evidence is insufficient."""
+    """Resolve Series vs Movie only after the collection-first discovery pass."""
+    manifest = discovery_manifest_for_folder(folder)
+    print_discovery_manifest(manifest)
     inference = build_media_kind_inference_for_folder(script_dir, folder)
     print_media_kind_inference(inference)
     kind = inference.kind
@@ -1799,12 +1861,14 @@ def build_episode_identity_inference(
         aliases = _app_known_series_alias_map(profiles, profile)
     except Exception:
         aliases = {}
+    discovery_manifest = discovery_manifest_for_folder(selected_root, files=files)
     return _app_build_episode_batch_inference(
         files=files,
         selected_root=selected_root,
         profile=profile,
         titles=titles,
         other_series_aliases=aliases,
+        discovery_manifest=discovery_manifest,
     )
 
 

@@ -1,4 +1,4 @@
-KURINA v0.6.1.2 — PROFILE GUIDE
+KURINA v0.8.2 — PROFILE GUIDE
 ===========================
 
 Profiles describe SERIES RULES. Persistent SERIES STATE belongs in Kurina.db.
@@ -51,6 +51,13 @@ episode_detection.mode
   absolute       continuous release episode numbers
   season_episode SxxEyy / season+episode sources
   auto           supports both where metadata permits
+
+v0.8.2 note:
+  Episode detection no longer relies on profile regex rules alone. Kurina first
+  builds a collection-level Discovery Manifest and can infer a repeated release
+  grammar (for example `Albator 84 E{episode} ... V2`) before applying the profile
+  mode/provider order. Profiles remain policy/identity inputs rather than a list
+  of every filename format Kurina must know in advance.
 
 show_tokens / detection_aliases
   High-confidence series/profile detection aliases.

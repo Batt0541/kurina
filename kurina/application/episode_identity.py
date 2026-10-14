@@ -17,6 +17,7 @@ from kurina.domain.inference import (
     RiskSeverity,
     resolve_hypotheses,
 )
+from kurina.domain.discovery import DiscoveryManifest
 from kurina.domain.media import EpisodeIdentity, TitleDB
 from kurina.domain.text import normalise_text
 
@@ -73,8 +74,8 @@ class EpisodeBatchInference:
         if not self.applies:
             return []
         lines = [
-            "Numeric episode identity inference",
-            f"  Numeric-only candidates: {self.numeric_file_count}/{self.candidate_file_count}",
+            "Collection episode identity inference",
+            f"  Episode-ordinal candidates: {self.numeric_file_count}/{self.candidate_file_count}",
         ]
         if self.batch_resolution and self.batch_resolution.hypothesis:
             lines.append(f"  Baseline: {self.batch_resolution.hypothesis.label}")
@@ -163,7 +164,11 @@ def parse_explicit_season_episode(filename: str, folder_season: Optional[int]) -
         if match:
             return int(match.group(1)), int(match.group(2))
     if folder_season is not None:
-        for pattern in [r"(?i)\bepisode[\s._-]*0*(\d{1,3})\b", r"(?i)\bep[\s._-]*0*(\d{1,3})\b"]:
+        for pattern in [
+            r"(?i)\bepisode[\s._-]*0*(\d{1,3})\b",
+            r"(?i)\bep[\s._-]*0*(\d{1,3})\b",
+            r"(?i)\be[\s._-]*0*(\d{1,3})\b",
+        ]:
             match = re.search(pattern, stem)
             if match:
                 return folder_season, int(match.group(1))
@@ -172,15 +177,24 @@ def parse_explicit_season_episode(filename: str, folder_season: Optional[int]) -
 
 def parse_explicit_absolute(filename: str, show_tokens: Iterable[str], max_episode: int = 9999) -> Optional[int]:
     stem = Path(filename).stem
-    for token in show_tokens:
-        token_re = re.escape(str(token))
-        match = re.search(rf"(?i)\b{token_re}[\s._-]*(\d{{1,4}})\b", stem)
+
+    # Explicit episode markers are semantically stronger than title-adjacent
+    # numbers. This prevents a series name such as "Albator 84" from stealing
+    # the identity from the actual E01 ordinal in the same filename.
+    for pattern in [
+        r"(?i)\bepisode[\s._-]*0*(\d{1,4})\b",
+        r"(?i)\bep[\s._-]*0*(\d{1,4})\b",
+        r"(?i)\be[\s._-]*0*(\d{1,4})\b",
+    ]:
+        match = re.search(pattern, stem)
         if match:
             value = int(match.group(1))
             if 1 <= value <= int(max_episode):
                 return value
-    for pattern in [r"(?i)\bepisode[\s._-]*(\d{1,4})\b", r"(?i)\bep[\s._-]*(\d{1,4})\b"]:
-        match = re.search(pattern, stem)
+
+    for token in show_tokens:
+        token_re = re.escape(str(token))
+        match = re.search(rf"(?i)\b{token_re}[\s._-]*(\d{{1,4}})\b", stem)
         if match:
             value = int(match.group(1))
             if 1 <= value <= int(max_episode):
@@ -227,6 +241,7 @@ def build_episode_batch_inference(
     profile: Mapping[str, object],
     titles: TitleDB,
     other_series_aliases: Optional[Mapping[str, str]] = None,
+    discovery_manifest: Optional[DiscoveryManifest] = None,
 ) -> EpisodeBatchInference:
     """Infer safe baseline episode numbering for numeric-only source filenames.
 
@@ -245,7 +260,11 @@ def build_episode_batch_inference(
     )
     numeric_rows: List[Tuple[Path, int, Optional[int]]] = []
     for path in files:
-        number = numeric_episode_number(path)
+        # Prefer the collection-level grammar learned during Discovery. Fall
+        # back to numeric-only stems for compatibility and partial workflows.
+        number = discovery_manifest.episode_ordinal_for(path) if discovery_manifest is not None else None
+        if number is None:
+            number = numeric_episode_number(path)
         if number is None:
             continue
         numeric_rows.append((path, number, season_context_for_path(path, selected_root)))
@@ -258,23 +277,23 @@ def build_episode_batch_inference(
     all_numeric = len(numeric_rows) == len(files) and bool(files)
 
     if unseasoned and not season_contexts:
-        label = "numeric filename = absolute episode (no Season folder in selected path)"
+        label = "inferred filename ordinal = absolute episode (no Season folder in selected path)"
         mode = NumberingInterpretation.ABSOLUTE
     elif not unseasoned and len(season_contexts) == 1:
         season = next(iter(season_contexts))
-        label = f"numeric filename = episode within Season {season:02d}"
+        label = f"inferred filename ordinal = episode within Season {season:02d}"
         mode = NumberingInterpretation.SEASON_EPISODE
     else:
-        label = "numeric filenames interpreted from each file's structural Season context"
+        label = "filename ordinals interpreted from each file's structural Season context"
         mode = NumberingInterpretation.SEASON_EPISODE if season_contexts else NumberingInterpretation.ABSOLUTE
 
     batch_evidence = [
         Evidence(
-            "episode.numeric-filenames",
-            f"{len(numeric_rows)} candidate file(s) use numeric-only filenames",
-            62,
+            "episode.ordinal-grammar",
+            f"{len(numeric_rows)} candidate file(s) expose one consistent episode ordinal through filename/batch structure",
+            72 if discovery_manifest is not None and discovery_manifest.episode_grammar is not None else 62,
             scope="batch",
-            source="filename-pattern",
+            source="discovery-manifest" if discovery_manifest is not None and discovery_manifest.episode_grammar is not None else "filename-pattern",
         ),
         Evidence(
             "episode.series-resolved",
@@ -287,7 +306,7 @@ def build_episode_batch_inference(
     if all_numeric:
         batch_evidence.append(Evidence(
             "episode.uniform-pattern",
-            "Every episode-candidate file in the selected batch uses the same numeric-only naming grammar",
+            "Every episode-candidate file in the selected batch exposes the same episode-ordinal grammar",
             54,
             scope="batch",
             source="batch-structure",
@@ -356,9 +375,47 @@ def build_episode_batch_inference(
                 "batch",
             ))
 
+    # Provider feedback strengthens (or contradicts) the collection hypothesis.
+    # Exact count agreement is corroboration, not a requirement: partial batches
+    # remain valid and should not be penalised merely for containing fewer files.
+    regular_provider_count = len([pair for pair in titles.by_season_episode if int(pair[0]) > 0 and int(pair[1]) > 0])
+    if (
+        discovery_manifest is not None
+        and discovery_manifest.episode_grammar is not None
+        and len(numeric_rows) == len(files)
+        and regular_provider_count > 0
+        and len(numeric_rows) == regular_provider_count
+    ):
+        batch_hypothesis.evidence.append(Evidence(
+            "episode.provider-count-corroboration",
+            f"The discovered batch contains {len(numeric_rows)} episode ordinals and the selected provider order contains {regular_provider_count} regular episodes",
+            88,
+            scope="provider",
+            source="metadata",
+        ))
+        # Re-resolve after provider corroboration so the printed confidence and
+        # evidence reflect the same final claim consumed by planning.
+        result.batch_resolution = resolve_hypotheses("episode-numbering-scheme", [batch_hypothesis])
+        if result.batch_resolution.action is ResolutionAction.ASK:
+            result.batch_resolution.action = ResolutionAction.AUTO
+            result.batch_resolution.confidence = Confidence.HIGH
+            result.batch_resolution.reason = "Collection grammar is corroborated by the selected provider episode count"
+
     for path, number, season in numeric_rows:
+        discovered_number = discovery_manifest.episode_ordinal_for(path) if discovery_manifest is not None else None
+        if discovered_number is not None and numeric_episode_number(path) is None:
+            ordinal_evidence = Evidence(
+                "episode.discovery-ordinal",
+                f"Collection grammar isolates {number} as the changing episode ordinal in {path.name!r}",
+                88,
+                source="discovery-manifest",
+            )
+        else:
+            ordinal_evidence = Evidence(
+                "episode.numeric-stem", f"Filename {path.name!r} is the integer {number}", 66, source="filename"
+            )
         evidence = [
-            Evidence("episode.numeric-stem", f"Filename {path.name!r} is the integer {number}", 66, source="filename"),
+            ordinal_evidence,
             Evidence("episode.series-context", "Series identity is already resolved for this selected batch", 72, scope="series", source="resolved-profile"),
         ]
         flags: List[RiskFlag] = []

@@ -1,0 +1,16 @@
+KURINA v0.8.2 — DISCOVERY & MATCHING PIPELINE
+=============================================
+
+- Adds a collection-first Discovery Manifest shared by Media Kind and Episode Identity.
+- Remux / Assess now inventory the full selected folder tree and filename structure before Series-vs-Movie classification or deep container inspection.
+- Adds batch filename grammar inference: invariant numbers such as title years/series numbers/release revisions no longer compete with the numeric dimension that actually changes per episode.
+- Real-world Albator grammar `albator 84 E01 ... V2` is inferred as `albator 84 E{episode} ... V2`; E01–E22 become episode ordinals.
+- Standalone E01/Ep01/episode markers are supported while a lone E01 feature filename is not sufficient by itself to force Series classification.
+- Changing year and common resolution dimensions are explicitly rejected as inferred episode slots.
+- Media Kind consumes Discovery evidence and can classify coherent episodic batches as Series before a persistent profile exists.
+- Episode Identity consumes the same Discovery Manifest and interprets inferred ordinals as absolute numbering at series root or season-relative numbering inside a structural Season folder.
+- Provider episode mappings validate each inferred identity; exact local/provider episode-count agreement is added as corroborating evidence when present but is not required for partial batches.
+- Explicit episode markers outrank title-adjacent numbers, preventing `Albator 84 E01` from being mistaken for Episode 84.
+- Out-of-range/duplicate/provider-conflicting episode claims remain fail-closed and actionable.
+- Protected mkvmerge command construction, output validation and atomic processing functions are unchanged from the uploaded v0.8.1 baseline.
+- 204 automated tests pass before final packaged-copy validation.

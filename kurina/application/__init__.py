@@ -25,6 +25,8 @@ __all__ = [
     "MediaKind",
     "MediaKindInference",
     "build_media_kind_inference",
+    "build_discovery_manifest",
+    "explicit_episode_marker_count",
 ]
 
 from .episode_identity import (
@@ -34,3 +36,5 @@ from .episode_identity import (
 )
 
 from .media_identity import MediaKind, MediaKindInference, build_media_kind_inference
+
+from .discovery import build_discovery_manifest, explicit_episode_marker_count

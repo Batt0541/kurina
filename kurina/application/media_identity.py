@@ -6,6 +6,9 @@ from enum import Enum
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
+from kurina.domain.discovery import DiscoveryManifest
+from kurina.application.discovery import build_discovery_manifest, explicit_episode_marker_count
+
 from kurina.domain.inference import (
     Confidence,
     Evidence,
@@ -124,6 +127,7 @@ def build_media_kind_inference(
     selected_root: Path,
     known_kind: Optional[str] = None,
     known_confidence: float = 0.0,
+    discovery_manifest: Optional[DiscoveryManifest] = None,
 ) -> MediaKindInference:
     """Infer Series vs Movie from local evidence before choosing a workflow.
 
@@ -137,6 +141,7 @@ def build_media_kind_inference(
     never prevents Kurina from observing contradictory local structure.
     """
     files = list(files)
+    manifest = discovery_manifest or build_discovery_manifest(selected_root=selected_root, files=files)
     count = len(files)
     series_evidence: List[Evidence] = []
     movie_evidence: List[Evidence] = []
@@ -153,19 +158,25 @@ def build_media_kind_inference(
         ))
         observations.append(f"Known profile evidence: {known_kind}")
 
-    explicit_count = 0
+    shared_explicit_count = explicit_episode_marker_count(manifest)
+    legacy_explicit_count = 0
     season_count = 0
     numeric_count = 0
     for path in files:
         sample = f"{path.parent.name} {path.stem}"
         if _EXPLICIT_EPISODE_RE.search(sample):
-            explicit_count += 1
+            legacy_explicit_count += 1
         if _path_has_season_context(path, selected_root):
             season_count += 1
         if _numeric_stem(path) is not None:
             numeric_count += 1
 
+    explicit_count = max(shared_explicit_count, legacy_explicit_count)
     patterned_count, unique_pattern_numbers = _repeated_numbering_pattern(files)
+    discovered_grammar = manifest.episode_grammar
+    if discovered_grammar is not None:
+        patterned_count = max(patterned_count, discovered_grammar.covered_files)
+        unique_pattern_numbers = max(unique_pattern_numbers, discovered_grammar.unique_numbers)
 
     if explicit_count:
         series_evidence.append(Evidence(
@@ -199,9 +210,37 @@ def build_media_kind_inference(
         ))
         observations.append(f"Numeric-only filenames: {numeric_count}/{count}")
 
-    # Release names such as "Show Name - 01 [1080p]" are episodic even when the
-    # old SxxEyy-only router cannot see them. Require multiple distinct ordinals.
-    if patterned_count >= 2 and unique_pattern_numbers >= 2:
+    # Collection-first discovery learns which numeric dimension actually changes
+    # across the release. This prevents invariant title/release numbers (e.g.
+    # "Albator 84" and "V2") from competing with E01..E22.
+    if discovered_grammar is not None and discovered_grammar.covered_files >= 2:
+        coverage = discovered_grammar.coverage_ratio
+        weight = 96 if discovered_grammar.confidence_score >= 90 else max(84, discovered_grammar.confidence_score)
+        series_evidence.append(Evidence(
+            "media-kind.discovery-episode-grammar",
+            f"{discovered_grammar.covered_files}/{count} media file(s) share one batch grammar with "
+            f"{discovered_grammar.unique_numbers} changing episode ordinal(s)",
+            weight,
+            scope="batch",
+            source="discovery-manifest",
+        ))
+        observations.append(
+            f"Batch grammar: {discovered_grammar.common_template} "
+            f"({discovered_grammar.covered_files}/{count} files)"
+        )
+        # Preserve the v0.8.1 evidence vocabulary when its simpler parser also
+        # recognises the release. Existing reports/tests may refer to this code;
+        # the new Discovery evidence remains the stronger source of truth.
+        legacy_patterned_count, legacy_unique_numbers = _repeated_numbering_pattern(files)
+        if legacy_patterned_count >= 2 and legacy_unique_numbers >= 2:
+            series_evidence.append(Evidence(
+                "media-kind.repeated-numbered-release",
+                f"{legacy_patterned_count}/{count} media file(s) repeat a numbered release grammar with distinct episode ordinals",
+                84,
+                scope="batch",
+                source="batch-pattern",
+            ))
+    elif patterned_count >= 2 and unique_pattern_numbers >= 2:
         coverage = patterned_count / max(1, count)
         if coverage >= 0.60:
             series_evidence.append(Evidence(
@@ -224,7 +263,8 @@ def build_media_kind_inference(
             source="file-count",
         ))
 
-    no_episode_signals = not (explicit_count or season_count or numeric_count >= 2 or (patterned_count >= 2 and unique_pattern_numbers >= 2))
+    has_discovery_grammar = discovered_grammar is not None and discovered_grammar.covered_files >= 2
+    no_episode_signals = not (explicit_count or season_count or numeric_count >= 2 or has_discovery_grammar or (patterned_count >= 2 and unique_pattern_numbers >= 2))
     if count == 1 and no_episode_signals:
         movie_evidence.append(Evidence(
             "media-kind.single-feature",
@@ -246,7 +286,7 @@ def build_media_kind_inference(
 
     # Strong local episodic structure contradicts treating the selection as a
     # movie merely because no series profile exists yet.
-    if explicit_count or season_count or numeric_count >= 2 or (patterned_count >= 2 and unique_pattern_numbers >= 2):
+    if explicit_count or season_count or numeric_count >= 2 or has_discovery_grammar or (patterned_count >= 2 and unique_pattern_numbers >= 2):
         movie_evidence.append(Evidence(
             "media-kind.movie-contradicted-by-episodes",
             "Repeated episodic structure contradicts the movie baseline",

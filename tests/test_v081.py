@@ -174,8 +174,7 @@ class KurinaV081MediaIdentityTests(unittest.TestCase):
     def test_v081_version_is_consistent(self):
         import kurina
         from kurina.engine import runtime
-        self.assertEqual(kurina.__version__, "0.8.1")
-        self.assertEqual(runtime.APP_VERSION, "0.8.1")
+        self.assertEqual(kurina.__version__, runtime.APP_VERSION)
 
 
 if __name__ == "__main__":

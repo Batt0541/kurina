@@ -322,3 +322,27 @@ Use TVDB Series 79765 / Arcadia of My Youth: Endless Orbit SSX:
 5. confirm Kurina never silently substitutes Movie 79765;
 6. continue through normal episode mapping, track review, Remux and batch
    verification.
+
+## v0.8.2 — Discovery & Matching Pipeline
+
+Regression coverage must validate principles, not only one filename:
+
+- Real Albator grammar `albator 84 E01 Multi VF VOSTFR V2` through E22 produces
+  one batch grammar whose changing numeric slot is E01–E22, not 84 or V2.
+- The same real Albator batch resolves Media Kind = Series / AUTO without a user
+  media-type prompt and without a pre-existing profile.
+- A resolved Series + 22 provider episodes maps all 22 inferred ordinals.
+- Exact local/provider count agreement appears as corroborating evidence.
+- A structural Season folder changes the same inferred ordinal from absolute to
+  season-relative interpretation.
+- An ordinal beyond provider range blocks only the affected episode identity and
+  produces an explicit batch warning.
+- A heterogeneous movie-year collection does not create an episode grammar.
+- A lone `E01` feature filename does not by itself force Series classification.
+- Explicit E01 outranks a title-adjacent invariant number such as `Albator 84`.
+- Media Kind and Episode Identity both consume the shared Discovery Manifest.
+- The discovery application layer contains no `subprocess`, `input()` or
+  `print()` effects.
+- Historical v0.5–v0.8.1 regressions remain green.
+- Protected processing functions remain source-identical to the uploaded v0.8.1
+  baseline.

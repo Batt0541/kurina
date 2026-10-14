@@ -1,0 +1,110 @@
+KURINA v0.8.2 — VALIDATION
+==========================
+
+Release theme
+-------------
+Discovery & Matching Pipeline — collection-first filesystem discovery, shared
+batch filename grammar and provider-validated episode mapping.
+
+Automated regression suite
+--------------------------
+204 tests pass in the development tree.
+
+v0.8.2-specific coverage includes:
+- The real Albator 84 release grammar
+  `albator 84 E01 Multi VF VOSTFR V2.mkv` ... E22 is learned from the complete
+  batch before Media Kind is resolved.
+- The changing E01–E22 numeric slot is selected while invariant `84` and `V2`
+  are kept as release/title metadata.
+- The Albator batch resolves Media Kind = Series / AUTO without a pre-existing
+  profile or a user media-type prompt.
+- The same Discovery Manifest is consumed by Media Kind and Episode Identity.
+- 22 local inferred ordinals + 22 regular provider episodes is retained as
+  corroborating evidence.
+- E01–E22 map to provider episode identities and are no longer unidentified.
+- A structural Season folder makes the same ordinal season-relative rather than
+  absolute.
+- Provider range mismatch blocks only the out-of-range episode claim and raises
+  a batch warning.
+- A heterogeneous movie/year collection does not become an episode grammar.
+- A lone E01 feature filename does not by itself force Series classification.
+- Explicit E01 outranks a title-adjacent invariant number such as `Albator 84`.
+- Changing year and common resolution dimensions are excluded as inferred
+  episode slots.
+- Discovery application code has no Terminal input/print or subprocess effects.
+- Historical v0.5 through v0.8.1 regressions remain green.
+
+Protected processing core
+-------------------------
+The following function sources are byte-for-byte identical to the uploaded
+v0.8.1 baseline used to build this release:
+
+build_mkvmerge_command()
+  c0ae67ead0069e6a8fd617fd01f4cba7316333a60b4a7f376f9df17bb61999e0
+
+validate_output()
+  91bc8abe8b18cdbe97ed26e7247b170bab0524a63eccc6f3a529037aa4384ce7
+
+process_plan()
+  cbbb1f43f475ec4378b09f0b7fc9f3658e4f4642a1bbe3fc2fa5697a6bce799c
+
+Static validation
+-----------------
+✓ All Kurina Python modules compile.
+✓ All 11 bundled profile JSON files parse.
+✓ RUN_KURINA.command passes shell syntax validation.
+✓ Package and runtime both report 0.8.2.
+✓ Domain/application modules do not import the compatibility runtime.
+✓ Domain/application modules contain no Terminal input()/print() or subprocess effects.
+✓ Discovery is filesystem/name-only; no media container is opened during the
+  initial collection classification pass.
+
+Architectural boundary
+----------------------
+`kurina/domain/discovery.py` owns immutable discovery data structures.
+`kurina/application/discovery.py` builds the collection snapshot and infers one
+safe repeated ordinal grammar without Terminal or binary side effects.
+
+The runtime caches the manifest per selected root. `media_identity.py` consumes
+it before Series/Movie routing. `episode_identity.py` consumes the same
+observations after stable provider identity is established, validating each
+inferred ordinal against provider episode data.
+
+Safety retained
+---------------
+✓ Source media immutability unchanged.
+✓ Mounted network/NAS read-only policy unchanged.
+✓ v0.7.2 expected-vs-actual batch integrity unchanged.
+✓ v0.8.1 entity-aware TheTVDB IDs unchanged.
+✓ Japanese English/Romaji presentation preferences unchanged.
+✓ Track source/editorial preference behaviour unchanged.
+✓ Recovery remains read-only.
+✓ Protected MKVToolNix execution / validation core unchanged.
+
+Final package validation
+------------------------
+The final ZIP was extracted into a fresh directory and validated from that exact
+packaged copy:
+
+  Ran 204 tests
+  OK
+
+✓ Python compilation passes from the extracted package.
+✓ All 11 profile JSON files parse from the extracted package.
+✓ RUN_KURINA.command shell syntax passes from the extracted package.
+✓ RUN_KURINA.command retains executable mode 755.
+✓ ZIP integrity passes.
+
+Real-media acceptance still required
+------------------------------------
+The user's source MKVs are not available in the build environment. The exact
+real-world filenames from the supplied report are represented in automated
+regressions. The first real-media acceptance should confirm:
+
+1. Discovery lists all 22 Albator 84 MKVs before Media Kind is decided;
+2. the batch grammar is shown as `albator 84 e{episode} ... v2`;
+3. Series is selected automatically without a Movie/Series question;
+4. TVDB Series 79765 / Albator 84 is resolved as before;
+5. all E01–E22 files receive episode identities rather than appearing under
+   unidentified media;
+6. Kurina proceeds to normal track decisions, processing and batch verification.

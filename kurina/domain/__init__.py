@@ -14,9 +14,12 @@ __all__ = [
     "RecoveryDecision", "RecoveryEvidence", "RecoveryIdentity",
     "MutationKind", "MutationRequest", "SafetyViolation", "assert_managed_mutation", "assert_no_unexpected_loss",
     "BatchEpisodeOutcome", "BatchExpectation", "EpisodeTerminalState", "duplicate_expectation_pairs", "expectations_from_plans", "missing_expectations",
+    "BatchFilenameGrammar", "DiscoveryManifest", "MediaObservation", "NumericSpan",
 ]
 
 from .inference import (
     Confidence, Evidence, EvidenceDirection, Hypothesis, Resolution,
     ResolutionAction, ResolutionPolicy, RiskFlag, RiskSeverity, resolve_hypotheses,
 )
+
+from .discovery import BatchFilenameGrammar, DiscoveryManifest, MediaObservation, NumericSpan

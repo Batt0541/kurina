@@ -1,6 +1,19 @@
 KURINA VERSION HISTORY
 ======================
 
+v0.8.2 — Discovery & Matching Pipeline
+----------------------------------------
+- Adds a collection-first Discovery Manifest shared by Media Kind and Episode Identity.
+- Learns repeated release filename grammars across the batch instead of interpreting every file independently.
+- Correctly isolates E01–E22 from invariant `Albator 84` / `V2` numbers and similar noisy release naming.
+- Rejects changing year/resolution dimensions as episode slots and does not let one lone E01 force Series classification.
+- Media Kind now sees the complete filename population before routing; coherent episodic batches can resolve Series automatically without an existing profile.
+- Episode Identity consumes the same discovery evidence, then validates inferred ordinals against the provider episode map.
+- Series-root ordinals default to absolute numbering; structural Season folders constrain them to season-relative numbering.
+- Exact local/provider episode-count agreement strengthens confidence without making full-series completeness a requirement for partial batches.
+- Protected remux / validation / atomic-processing core remains source-identical to the uploaded v0.8.1 baseline.
+- 204 automated tests pass before final packaged-copy validation.
+
 v0.8.1 — Media Identity Resolution
 ----------------------------------
 - Moves Series-vs-Movie workflow routing onto the v0.8 Evidence / Hypothesis / Resolution model instead of the legacy SxxEyy-only episodic gate.

@@ -282,3 +282,56 @@ Latin script is not equivalent to romaji. For Japanese series, presentation iden
 
 The compatibility runtime currently wires this contract into Remux and Assessment Fix. The long-term application layer should own this orchestration directly as more behaviour is extracted from `runtime.py`.
 
+
+## v0.8.2 — Discovery & Matching boundary
+
+`kurina/domain/discovery.py` now owns the immutable collection snapshot types:
+`DiscoveryManifest`, `MediaObservation`, `NumericSpan` and
+`BatchFilenameGrammar`.
+
+`kurina/application/discovery.py` performs the cheap filesystem/name pass. It
+contains no Terminal I/O, subprocess execution or media mutation. Its purpose is
+to convert a selected folder tree into shared observations before any workflow
+classification.
+
+The compatibility runtime caches one manifest per selected root during the
+session. Media Kind consumes it first. After profile-aware extras filtering,
+Episode Identity either reuses the same manifest or derives a filtered manifest
+from the already selected paths without another filesystem walk or deep media
+inspection.
+
+The important dependency is now:
+
+```text
+filesystem names / paths
+        ↓
+DiscoveryManifest
+    ↙           ↘
+Media Kind    Episode Identity
+    ↓             ↓
+provider matching / validation
+        ↓
+track inspection / planning
+```
+
+This removes a class of disagreement where separate subsystems used different
+filename grammars for the same selected collection.
+
+The batch grammar deliberately identifies the *changing dimension* across a
+release. Invariant numbers remain ordinary metadata. Example:
+
+```text
+albator 84 E01 ... V2
+albator 84 E02 ... V2
+...
+
+84  → invariant
+V2  → invariant
+E01 → E22 → changing ordinal
+```
+
+Changing years and common resolution values are excluded from inferred episode
+slots. Provider mappings remain the authority that confirms whether an inferred
+ordinal corresponds to a real episode in the selected series/order.
+
+The protected remux execution core remains downstream and unchanged.
