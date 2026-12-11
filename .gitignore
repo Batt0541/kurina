@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Kurina runtime/user state
+Reports/*
+!Reports/README.txt
+Metadata Cache/*
+!Metadata Cache/README.txt
+*.PARTIAL
+.media_automator_manifest.json
+
+# Editors
+.vscode/
+.idea/
