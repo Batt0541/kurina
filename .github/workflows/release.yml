@@ -1,0 +1,35 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.event.deleted == false
+    uses: ./.github/workflows/test.yml
+
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Archive the validated commit
+        run: |
+          git archive --format=zip --prefix=Kurina/ \
+            -o "Kurina-$GITHUB_REF_NAME-Test.zip" "$GITHUB_SHA"
+      - name: Publish release with source ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Kurina $GITHUB_REF_NAME" --generate-notes \
+            "Kurina-$GITHUB_REF_NAME-Test.zip"
