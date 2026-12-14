@@ -3,7 +3,21 @@
 The [Master Specification](../MASTER_SPECIFICATION.md) §§12, 15 and 17
 distinguishes prototype evidence from production readiness.
 
+| Scope | Status |
+|---|---|
+| Historical scanner 0.1.8 behavioural baseline | VALIDATED (historical evidence) |
+| Historical numerical evidence | PARTIALLY RECOVERED |
+| Historical real-media reproducibility | UNAVAILABLE |
+| Integrated Phase 1 implementation | EXPERIMENTAL |
+| Integrated synthetic regression validation | PASSED |
+| Integrated historical real-media acceptance | UNVERIFIED |
+| Fusion write path | NOT VALIDATED |
+
+See the [test matrix](TEST_MATRIX.md) for the provenance and limits of each result.
+
 ## 1. VALIDATED
+
+Historical prototypes only.
 
 - Timeline Compatibility Scanner 0.1.8 provides read-only evidence. It can
   recognise the same episode and still withhold fusion.
@@ -11,6 +25,10 @@ distinguishes prototype evidence from production readiness.
   Bleach episodes 1, 12 and 13 for semantic grouping and reporting.
 
 ## 2. EXPERIMENTAL
+
+- Integrated Phase 1 compares a single pair of local videos. Synthetic tests
+  exercise the implementation. Private real-media acceptance remains outstanding.
+  There is no audio, subtitle, font, track-selection or output processing.
 
 - Source Fusion is approved and remains **EXPERIMENTAL / ISOLATED** from
   validated main. Opt-in integration belongs on `feature/source-fusion`.
