@@ -21,3 +21,6 @@ Metadata Cache/*
 # Editors
 .vscode/
 .idea/
+
+# Private full-media Source Fusion acceptance fixtures must never be committed.
+local-fixtures/
