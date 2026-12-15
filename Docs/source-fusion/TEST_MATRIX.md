@@ -209,3 +209,30 @@ episode 12 shared Secondary/Extra style and episode 13 introductions, 13 Special
 transfers and seven jitter components. Synthetic cases exercise reordered fields,
 UTF-8 and BOM-marked UTF-16, mixed terminators, resets, stale plans, collisions
 and tampering. These results establish neither rendered nor font equivalence.
+
+## Phase 3D sampled rendering
+
+Public tests cover deterministic sampling and RGB metrics. Optional integration
+controls require FFmpeg/libass and a locally verifiable DejaVu Sans face.
+Japanese-script coverage additionally uses Noto Sans CJK JP. Missing tools or
+test fonts produce explicit skips. Font size, colour, alignment and margin
+mutations must produce detectable differences.
+
+Run `python -m unittest discover -s tests/source_fusion -p acceptance_render_validation.py`
+for the explicit 11-track corpus. The harness reports per-document hashes,
+font evidence, sample results and alias coverage. Renderer failure or a pixel
+difference fails the check. Incomplete font evidence reports a skipped
+equivalence assertion after collecting observations.
+
+On Linux x86-64 with FFmpeg 7.1.5, libass 0.17.3 and fontconfig 2.15.0,
+all 1,056 sampled pairs were exactly equal (96 per document). All 102
+document-local aliases had active-event coverage. Sampling included progressive
+and interleaved signs, layered captions, OP/ED animation, shared dialogue
+styles, named calls and jitter. Libass completed samples at all five unchanged
+empty clips, including the French vector drawing. Parser tolerance does not
+establish intended clipping. Those records remain blocked in the mapping plan.
+
+All 11 documents required substitution or fallback. Their local selection
+traces agreed, but original font attachments were unavailable. Historical
+rendering remains UNVERIFIED. Native karaoke and reset syntax are exercised
+separately by synthetic controls. No publication or remux is involved.

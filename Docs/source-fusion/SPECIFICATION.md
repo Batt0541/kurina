@@ -229,3 +229,50 @@ against the original before returning the existing bytes unchanged. Counts
 describe differences from the original even on replay. A KRN prefix alone
 never establishes ownership. Independent replanning of renamed material is
 outside this contract. No file publication, rendering or font proof is provided.
+
+## Phase 3D sampled rendering evidence
+
+`render_validation.validate(source_bytes, candidate, plan)` compares a trusted
+standalone UTF-8 ASS source with its Phase 3C result. Both digests are checked.
+`compare` also accepts deliberately different synthetic controls. The adapter
+requires FFmpeg with lavfi and the libass subtitles filter. It feeds the full
+ASS stream to pipe:0 inside the lavfi input graph so filter reinitialisation
+does not consume stdin twice. Raw RGB24 frames return through pipe:1. No ASS,
+video, frame or report file is created. FFREPORT is removed from the child
+environment. Earlier structural checks remain independently required.
+
+Use matching positive even PlayRes dimensions up to 4096 per axis with square
+pixels, a neutral gray canvas and the document's own script and override data.
+A 1 fps synthetic frame generator supplies one frame per request. A 1/1000
+time base and explicit presentation timestamps replace its clock. showinfo
+timestamps and raw frame lengths must agree with the request. Identical bounded
+chunks are rendered on both sides (at most 32 frames and 64 MiB per side).
+Unsupported encodings, dimensions or renderer failures block this adapter.
+
+Default budget is 96 distinct milliseconds per document (maximum 256).
+Prioritise a representative active midpoint per alias, explicit stress lines,
+overlap and override families. Add near-start, final active millisecond,
+quarter and three-quarter samples as capacity permits, including neighbours
+of instantaneous records. Distribute remaining slots across the timeline.
+Coverage means an assigned physical event was active. It cannot prove a
+particular layer was visible, unobscured, or identical between samples.
+
+Each observation records reasons, frame SHA-256 values, exact differing pixel
+count and percentage, maximum channel delta, mean absolute delta across all
+RGB channels and half-open difference bounds. No tolerance grants success.
+A sampled comparison applies only to its renderer, canvas and font environment.
+
+- EQUIVALENT requires exact samples, visible source output, alias coverage
+  when planned, and COMPLETE local font evidence.
+- MISMATCH indicates a pixel difference with complete font evidence.
+- UNVERIFIED covers incomplete evidence, including missing families, fallback,
+  unexpected face selection, incomplete sampling or entirely blank output.
+  Raw differences still fail private acceptance even in this state.
+- BLOCKED indicates rendering could not be completed safely.
+
+Font evidence includes declared and inline families. The adapter checks
+fontconfig's fc-list inventory against libass selections by file and face
+index and compares selection traces across both sides. Unobserved families,
+glyph fallback and unverifiable providers cannot establish complete coverage.
+COMPLETE describes locally observed faces only. No original MKV attachment
+identity, cross-platform fidelity or permission to publish follows from it.
