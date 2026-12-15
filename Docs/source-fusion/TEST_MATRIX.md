@@ -179,3 +179,19 @@ English Forced lines 243–244, English Full lines 537–538 and French Full
 line 3983 (vector drawing) remain unresolved for future transformation.
 These checks establish preservation only. Writable canonicalisation and
 rendering equivalence remain unvalidated.
+
+## Phase 3B planning evidence
+
+Run `python -m unittest discover -s tests/source_fusion -p acceptance_canonical_plan.py`.
+The harness reuses the Phase 3A manifest, checks source hashes and repeats
+planning with episode-wide evidence. Across 11 documents, 44,737 Dialogue
+records were eligible, 1,974 required review and five empty clips were blocked.
+All 873 comments stayed unchanged. The 102 document-local aliases covered
+ten roles and 35 distinct mapped visual digests. No namespace collision or
+unresolved reset was observed. These totals describe this corpus only.
+
+Episode 01 covers progressive graphics, clinic signs, layered French captions
+and six song layers. Episode 12 separates Secondary and Extra on one style.
+Episode 13 separates introductions from all 13 English Special transfers
+and preserves seven jitter components. Synthetic checks exercise collisions,
+missing references, resets and unsupported declarations. No ASS was transformed.

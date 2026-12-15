@@ -164,3 +164,37 @@ rows, ambiguous layouts, duplicate styles, unresolved event styles, unknown
 sections or records and empty clips produce line-specific diagnostics.
 Opaque data survives reconstruction. Override syntax is not exhaustively
 validated. Even a document without diagnostics has no transformation approval.
+
+## Phase 3B read-only canonical mapping
+
+`canonical_plan.plan_document(document, analysis)` pairs a Phase 3A document
+with the matching Phase 2 track analysis. Supply the analysis from the whole
+episode to retain cross-language evidence. Each physical Dialogue or Comment
+has one entry in source order. Moment members keep separate identities.
+The immutable plan retains all original style identities and lexical visual
+fields. It contains proposals only, with no transformed ASS or write authority.
+
+Policy `plan-v1` accepts complete V4+ style layouts with supported field syntax.
+The visual digest is SHA-256 over compact ASCII JSON containing schema
+`ass-v4plus-v1` and the ordered column/value pairs excluding Name. Lexical
+differences can distinguish variants. Equal digests do not prove equal rendering.
+A planned name such as `KRN.Extra.V_0123456789abcdef.S3` includes the role,
+16 hexadecimal digest characters and one-based source style ordinal. Prefix
+collisions expand to full digests. The ordinal keeps equal-looking source
+declarations distinct. Original names and references are reserved without
+assuming ownership of any KRN name. A collision blocks the proposal.
+
+- ELIGIBLE proposes an alias for a known, non-review HIGH or MEDIUM assignment.
+  This includes ordinary Phase 2 Primary cues classified MEDIUM.
+- REVIEW_REQUIRED retains the original assignment for missing or uncertain evidence.
+- UNCHANGED retains valid Comment events.
+- BLOCKED retains the original reference and reports the reason. Ambiguous
+  layouts, malformed declarations, unsupported styles, opaque sections or
+  records, duplicate names and mismatched evidence block document-wide.
+  Missing assignments, unsafe resets, empty clips and alias collisions block
+  affected records. No other state overrides a blocker.
+
+Bare ASS resets refer to the assigned presentation. Named resets must resolve
+exactly to retained original declarations. Ambiguous override structure is
+blocked. This is a conservative reference check, not a complete override parser.
+No plan establishes rendering equivalence or timeline safety.
