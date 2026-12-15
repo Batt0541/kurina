@@ -102,3 +102,43 @@ the inverse direction, `base = scale × donor + delay`. The prototype’s 0.30 s
 offset and 0.0008 near-unity slope tolerances apply, with an additional drift
 check when cumulative divergence exceeds 0.30 s. No correction is offered
 when either identity or timing blocks further analysis.
+
+## Integrated Phase 2 limits
+
+`ass.read_ass` reads UTF-8 or BOM-marked UTF-16 ASS v4+ tracks. `parse_ass`
+accepts decoded text. Each track retains Script Info, declared style fields
+and original Dialogue lines. Event evidence includes source line, milliseconds,
+layer, style, actor, margins, effect, raw text, override blocks and layout hints.
+A derived visible-text view supports comparisons. Zero-duration events remain
+available for review. The parser is for inspection only.
+
+`semantics.analyse` takes tracks already paired by the caller. It classifies
+events before reconciling tracks. Track roles come from content, independent
+of filenames or forced flags. Explicit notes can override a dialogue style.
+Overlaps retain peer line numbers. Distinct presentation during overlapping
+speech, recurring dialogue siblings and paired speaker lines provide different
+Secondary evidence. A top alignment alone is insufficient.
+
+The analyser retains every source event. It can associate interleaved graphical
+layers, short fixed-position text reveals and motion connecting to a stationary
+label. Separately timed Primary cues remain separate even when text repeats.
+
+Lyric moments preserve low-level ASS rendering evidence. Several events can
+render one syllable or line, so moment counts do not measure meaningful lyric
+objects. A hierarchy of song region, semantic language layer, lyric line or
+syllable, and rendering component remains future work.
+
+Song evidence uses OP/ED hints together with concurrent lyric layers, karaoke
+or music markers. Script evidence can outweigh a misleading layer label.
+Unresolved lyrics remain UNKNOWN. KRN identifiers describe meaning only.
+
+Cross-language comparison uses original high-confidence evidence in one pass.
+A Special transfer requires an aligned short call or corroborating name list.
+Timing alone cannot promote plain dialogue to Secondary. Conflicting evidence
+can require review. Role-specific source rankings favour dedicated presentation
+over two speakers sharing one cue and exclude transferred roles. They do not
+select tracks for output. No language has fixed priority.
+
+These heuristics cannot prove translation equivalence, infer reliable offsets
+or establish rendering fidelity. Phase 2 has no timeline, media or styling
+actions. It never consults or changes Phase 1 safety decisions.

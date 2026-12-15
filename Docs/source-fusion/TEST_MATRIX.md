@@ -100,3 +100,66 @@ the exact evidence for first-write approval open.
 
 Automatic piecewise repair requires separately specified quality gates and
 independent validation. Promotion to validated main requires explicit approval.
+
+## Integrated Phase 2 checks
+
+`test_semantics.py` uses invented ASS fragments. The optional checks below
+require the ignored `local-fixtures/source-fusion/Subtitle_Fixtures/` directory.
+Run them separately from public CI.
+
+```bash
+python -m unittest discover -s tests/source_fusion -p acceptance_semantics.py
+```
+
+The recovered set contains 11 tracks and 46,716 Dialogue records. Every original
+record was retained once, repeated analyses agreed and input bytes matched the
+archive after inspection. H/M/R count high-confidence, medium-confidence and
+review **moments** after grouping. Counts are observations on this set.
+
+| Bleach | ASS file | Records | Track role | H / M / R |
+|---|---|---:|---|---|
+| 01 | English Forced.ass | 5030 | SIGNS / SONGS | 4695 / 1 / 242 |
+| 01 | English Full.ass | 5331 | FULL | 4701 / 296 / 242 |
+| 01 | French Full.ass | 5249 | FULL | 4661 / 278 / 242 |
+| 12 | English Forced.ass | 4879 | SIGNS / SONGS | 4735 / 0 / 144 |
+| 12 | English Full.ass | 5160 | FULL | 4739 / 277 / 144 |
+| 12 | French Forced.ass | 226 | DIALOGUE-ONLY | 4 / 222 / 0 |
+| 12 | French Full.ass | 5106 | FULL | 4645 / 223 / 238 |
+| 13 | English Forced.ass | 4885 | SIGNS / SONGS | 4637 / 0 / 242 |
+| 13 | English Full.ass | 5268 | FULL | 4651 / 369 / 242 |
+| 13 | French Forced.ass | 337 | DIALOGUE-ONLY | 9 / 328 / 0 |
+| 13 | French Full.ass | 5245 | FULL | 4667 / 318 / 238 |
+
+Of 1,974 review moments, 1,440 were zero-duration records and 534 lacked
+sufficient song-region or layer evidence.
+
+### Comparison with the historical record
+
+The archived 0.2.2 result summary lists 12 coverage statements for 19 checks.
+It contains neither a numbered assertion list nor the executable suite.
+The recovered standalone files lack original container metadata and historical
+checksums. For a comparison run of the archived semantic functions, track
+labels and languages came from the supplied filenames and the last event end
+approximated duration. The original MKV report run was not repeated.
+
+- **01** — Distinct simultaneous signs survived. Two aligned English calls
+  gained Special from French. The English companion remained SIGNS / SONGS.
+- **12** — French Forced contained dialogue only. The translator note stayed
+  Extra / Info-Translation while the three other English Full cues sharing
+  its top style were Secondary.
+- **13** — Ordinary explanatory speech stayed Primary. Seven jittered sign
+  records formed one object. French evidence promoted 13 English calls,
+  including all nine named examples in the archive. Nearby introductions
+  remained unpromoted. English Full ranked first for Secondary and French
+  Full for Special. English Full exhibited all ten canonical roles.
+
+The comparison agreed on all whole-track labels and English Special transfer
+counts. Grouping differs. Phase 2 retains individual lyric fragments instead
+of summarising three layers per song. On episode 01 English Full it reported
+60 Extra objects versus 62 in the prototype. Two animated entrances connect
+to their stationary labels at the movement endpoints. French Full has 17 Extras,
+including three layered captions containing nine original rendering records.
+Primary counts differ because separately timed repeated speech stays separate
+on English Full (287 vs 286 for 01, 275 vs 273 for 12, 369 vs 360 for 13).
+Matching selected behaviours does not establish exact grouping, visual ranking
+scores, or equality with the original 19 assertions. No output was generated.

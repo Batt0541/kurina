@@ -7,10 +7,15 @@ distinguishes prototype evidence from production readiness.
 |---|---|
 | Historical scanner 0.1.8 behavioural baseline | VALIDATED (historical evidence) |
 | Historical numerical evidence | PARTIALLY RECOVERED |
-| Historical real-media reproducibility | UNAVAILABLE |
+| Historical timeline media reproducibility | UNAVAILABLE |
 | Integrated Phase 1 implementation | EXPERIMENTAL |
-| Integrated synthetic regression validation | PASSED |
-| Integrated historical real-media acceptance | UNVERIFIED |
+| Integrated Phase 1 synthetic regression validation | PASSED |
+| Integrated Phase 1 historical real-media acceptance | UNVERIFIED |
+| Historical semantic analyser 0.2.2 | VALIDATED (historical 19/19) |
+| Integrated Phase 2 | EXPERIMENTAL |
+| Phase 2 synthetic regression suite | PASSED |
+| Recovered ASS checks | PASSED for selected behaviours on 11 tracks |
+| Exact replay of historical 19/19 | UNVERIFIED (original harness unavailable) |
 | Fusion write path | NOT VALIDATED |
 
 See the [test matrix](TEST_MATRIX.md) for the provenance and limits of each result.
@@ -28,7 +33,10 @@ Historical prototypes only.
 
 - Integrated Phase 1 compares a single pair of local videos. Synthetic tests
   exercise the implementation. Private real-media acceptance remains outstanding.
-  There is no audio, subtitle, font, track-selection or output processing.
+  The scanner does not process subtitle or audio tracks.
+- Integrated Phase 2 reads standalone ASS. The [test matrix](TEST_MATRIX.md)
+  records differences from 0.2.2 in grouping and event counts.
+  The recovered set informed development and is not an independent blind test.
 
 - Source Fusion is approved and remains **EXPERIMENTAL / ISOLATED** from
   validated main. Opt-in integration belongs on `feature/source-fusion`.
