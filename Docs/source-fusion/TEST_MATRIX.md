@@ -163,3 +163,19 @@ Primary counts differ because separately timed repeated speech stays separate
 on English Full (287 vs 286 for 01, 275 vs 273 for 12, 369 vs 360 for 13).
 Matching selected behaviours does not establish exact grouping, visual ranking
 scores, or equality with the original 19 assertions. No output was generated.
+
+## Phase 3A no-op preservation
+
+Run `python -m unittest discover -s tests/source_fusion -p acceptance_ass_document.py`
+with the ignored corpus. All 11 UTF-8 files without BOM reconstructed exactly
+in memory, including three CRLF files and eight LF files. All end in a newline.
+Physical record order, section headers, source bytes and Phase 2 Dialogue
+associations matched. All 190 style declarations and 46,716 Dialogue records
+(including 1,440 zero-duration records) plus 873 Comment records were accounted
+for. All event style references resolved.
+
+Five empty clip overrides were retained with diagnostics in Bleach 01.
+English Forced lines 243–244, English Full lines 537–538 and French Full
+line 3983 (vector drawing) remain unresolved for future transformation.
+These checks establish preservation only. Writable canonicalisation and
+rendering equivalence remain unvalidated.

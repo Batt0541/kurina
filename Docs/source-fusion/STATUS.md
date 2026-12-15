@@ -16,6 +16,7 @@ distinguishes prototype evidence from production readiness.
 | Phase 2 synthetic regression suite | PASSED |
 | Recovered ASS checks | PASSED for selected behaviours on 11 tracks |
 | Exact replay of historical 19/19 | UNVERIFIED (original harness unavailable) |
+| Phase 3A physical ASS document model | EXPERIMENTAL, read-only. Byte-identical no-op checks passed on 11 tracks |
 | Fusion write path | NOT VALIDATED |
 
 See the [test matrix](TEST_MATRIX.md) for the provenance and limits of each result.

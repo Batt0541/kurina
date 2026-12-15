@@ -142,3 +142,25 @@ select tracks for output. No language has fixed priority.
 These heuristics cannot prove translation equivalence, infer reliable offsets
 or establish rendering fidelity. Phase 2 has no timeline, media or styling
 actions. It never consults or changes Phase 1 safety decisions.
+
+## Phase 3A physical ASS evidence
+
+`ass_document.parse_document(data)` accepts UTF-8 with or without a BOM and
+BOM-marked UTF-16 LE/BE. Unsupported or invalid encodings and embedded NULs
+raise `UnsupportedEncoding` without attempting a fallback. Each physical record
+retains its bytes, terminator, half-open byte span, section and one-based line.
+`reconstruct()` joins the BOM and original records in memory. Parsed fields
+are evidence only. No subtitle output is created.
+
+Identities combine document and record SHA-256 digests with physical line,
+kind and ordinal. Styles have a declaration ordinal and name. Dialogue and
+Comment share an event ordinal sequence. `phase2_identities(track)` checks the
+Phase 2 view and each Dialogue line against this document before associating
+individual components. Equivalent analysis views alone cannot prove the
+original file digest. A semantic moment never replaces its member records.
+
+Declared columns control field interpretation. Text must be last. Malformed
+rows, ambiguous layouts, duplicate styles, unresolved event styles, unknown
+sections or records and empty clips produce line-specific diagnostics.
+Opaque data survives reconstruction. Override syntax is not exhaustively
+validated. Even a document without diagnostics has no transformation approval.
