@@ -11,9 +11,24 @@ from kurina.source_fusion.ass_document import parse_document
 ROOT = Path(__file__).resolve().parents[2] / "local-fixtures/source-fusion/Subtitle_Fixtures"
 
 
+def corpus_paths(root: Path) -> list[Path]:
+    """Require the historical Phase 3A tracks regardless of other local evidence."""
+    tracks = ("English Forced.ass", "English Full.ass", "French Forced.ass", "French Full.ass")
+    manifest = {
+        "Bleach 01": ("English Forced.ass", "English Full.ass", "French Full.ass"),
+        "Bleach 12": tracks,
+        "Bleach 13": tracks,
+    }
+    paths = [root / episode / name for episode, names in manifest.items() for name in names]
+    for path in paths:
+        if not path.is_file():
+            raise FileNotFoundError(f"Missing Phase 3A fixture: {path.relative_to(root)}")
+    return paths
+
+
 class DocumentAcceptance(unittest.TestCase):
     def test_recovered_corpus(self):
-        paths = sorted(ROOT.rglob("*.ass"))
+        paths = corpus_paths(ROOT)
         self.assertEqual(len(paths), 11)
         totals = Counter()
         clips = {("Bleach 01", "English Forced"): [243, 244],
