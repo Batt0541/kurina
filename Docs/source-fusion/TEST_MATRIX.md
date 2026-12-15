@@ -233,7 +233,7 @@ CoreText after checking the evidence, including independent F3 host
 pixels, samples and aliases. Unknown or mixed providers, renderer errors,
 changed assets and failed fontconfig isolation or traces fail acceptance.
 Linux/fontconfig remains the authority for controlled F2/F3 evidence.
-Historical authored equivalence remains UNVERIFIED and Phase 3E BLOCKED.
+Historical authored equivalence remains UNVERIFIED and ASS publication remains blocked.
 
 Public tests cover deterministic sampling and RGB metrics. Optional integration
 controls require FFmpeg/libass and a locally verifiable DejaVu Sans face.
@@ -325,11 +325,51 @@ Bleach 12 and 13 English tracks had no observed fallback. Both Bleach 01
 English tracks substituted XP Ziba for Tin Doghouse and lacked U+2B1B.
 Bleach 12 and 13 French Forced substituted XP Ziba for Helvetica and French
 Full for Haettenschweiler. Bleach 01 French Full remained provenance-unverified.
-These are observed outcomes. Acceptance checks the evidence and coverage
-without fixing verdict counts.
+These are observed outcomes. The private F3 regression checks coverage and the 4/6/1 verdict split.
 
 Negative controls change the candidate family, bold, italic, size, colour,
 alignment and margin. Additional checks reject missing or modified assets,
 host faces, face-index changes, mismatched fallback, partial traces and lost
 alias coverage. Real mutation controls require FFmpeg, fontconfig-backed
 libass and an existing DejaVu Sans test face.
+
+### Phase 3E — readiness of an exact in-memory candidate
+
+`test_publication.py` exercises a synthetic positive control and adversarial
+changes to the source, candidate, peer set, semantic result, plan, schema,
+receipt, render samples, trace batches, provider, faces and attachment pins.
+Byte edits include dialogue, timing, order, unresolved events, comments,
+alias capture, missing references, visual fields, BOM, encoding and line
+endings. A separate control denies filesystem access, subprocesses, logging
+and calls to the three protected remux functions. Existing runtime hash
+guards remain in `tests/test_v05.py`.
+
+Run `python -m unittest discover -s tests/source_fusion -p acceptance_publication.py`
+on Linux/fontconfig using the F3 corpus and pack layout above. The harness
+collects fresh host and controlled observations with the established private
+validators, then checks the unchanged source against the pinned bundle.
+Only the upstream validators use private ephemeral renderer inputs. The gate
+does no I/O. Inventory snapshots guard the fixtures. The report stays local.
+
+| Episode | Track | Aliases | F1 within recovered pack | F3 | Gate |
+|---|---|---:|---|---|---|
+| 01 | English Forced | 11 | AMBIGUOUS | Fallback, unresolved glyph | REVIEW |
+| 01 | English Full | 15 | AMBIGUOUS | Fallback, unresolved glyph | REVIEW |
+| 01 | French Full | 15 | PARTIAL | Provenance unverified | REVIEW |
+| 12 | English Forced | 7 | AMBIGUOUS | Controlled equivalent | REVIEW |
+| 12 | English Full | 10 | AMBIGUOUS | Controlled equivalent | REVIEW |
+| 12 | French Forced | 2 | UNKNOWN | Fallback | REVIEW |
+| 12 | French Full | 10 | AMBIGUOUS | Fallback | REVIEW |
+| 13 | English Forced | 7 | AMBIGUOUS | Controlled equivalent | REVIEW |
+| 13 | English Full | 10 | AMBIGUOUS | Controlled equivalent | REVIEW |
+| 13 | French Forced | 2 | UNKNOWN | Fallback | REVIEW |
+| 13 | French Full | 13 | AMBIGUOUS | Fallback | REVIEW |
+
+Each document requires 96 exact pairs in each environment, full alias
+coverage, matching controlled traces and a current receipt. The four clean
+F3 observations still face duplicate olivier attachment UIDs for identical
+bytes. The episode 01 English tracks also have multiple plausible Candara
+faces. The episode 01 French Full revision lacks a verified local track.
+F2 probes describe renderer choices and cannot select an authoritative UID.
+The private matrix fixes the corpus expectations. Production has no episode
+names or corpus totals. Historical authored equivalence remains UNVERIFIED.

@@ -380,3 +380,107 @@ coverage. Unobserved static requests remain outside the sampled claim.
 The F3 verdict applies only to the sampled transformation on the tested renderer.
 The original host comparison, F1 authority decisions and F2 observations remain
 separate. No verdict grants authored font identity or publication permission.
+
+## Phase 3E — read-only publication readiness
+
+`publication.evaluate_publication_readiness(source, candidate, scope, evidence, receipt)`
+assesses **these exact bytes**. It accepts no paths and invokes no renderer,
+remuxer, logger or writer. READY means the limited transformation claim is
+supported for a future writer. No result authorises an operation today.
+The claim covers preservation of unresolved content and observed rendering
+under recorded conditions. It cannot certify unsampled frames, the author's
+original fonts, a transplant, timing compatibility or a finished MKV.
+
+### Trust and freshness
+
+A trusted caller independently identifies the episode, source SHA-256,
+container SHA-256, track, extraction SHA-256 and sampling focus. For pack-only
+evidence both track and extraction are absent. Check the original manifest,
+media association and attachment bytes at collection. Never infer association
+from filenames, identical font packs or episode resemblance. Preserve the
+ordered semantic peer inputs. Capture a `Receipt` once at that trusted
+boundary and keep it separate from the evidence under review.
+
+The receipt pins the source and candidate digests, the Phase 2 analysis with
+its peers, and the complete plan (its existing digest identifies the source).
+A bundle SHA-256 covers these bindings, scope, Phase 3C result, host samples,
+assets, F3 provenance, traces and controlled samples. Fingerprints use sorted
+compact JSON in memory, hashing byte strings. This internal schema is not a
+public interchange format. A digest detects change against a trusted pin.
+An actor replacing both evidence and receipt could forge a claim. Before
+crossing trust boundaries require an authenticated receipt or fresh trusted
+validation. Never issue a replacement receipt just to accept changed evidence.
+
+Use `publication-v1` with the current planner and transform versions and
+`rgb24-gray-ms-v1`. Bump the gate schema for incompatible changes to parsing,
+semantic inference, planning, transformation, sampling, font resolution,
+trace interpretation or the fingerprint format. Reject obsolete receipts.
+Retain exact FFmpeg, libass API/build and active provider strings in each
+report for reproducibility. No requirement for the assessing machine to run
+the same binaries. Independently trusted Linux evidence can be assessed on
+CoreText. A compile flag cannot establish provider isolation.
+
+### Decision rules
+
+Checks run in order. A failed prerequisite ends evaluation. The result retains
+completed checks, reason codes, explanation, digests and the supplied receipt.
+
+1. Compare current source and candidate bytes with the independently pinned
+   identities, Phase 3B source and Phase 3C result. Reparse the physical
+   source, bind the Phase 2 track by line, replay episode analysis with its
+   peers and rebuild the exact plan. Unclassified events can remain untouched.
+2. Require one Script Info, V4+ Styles and Events section, resolved styles
+   and resets, unambiguous layout, no embedded fonts and a nonempty set of
+   referenced aliases. Reparse and replay the supplied candidate through
+   Phase 3C. Independently compare deterministic regeneration byte for byte.
+   Only eligible Dialogue Style substitutions and exact style clones with
+   new names are permitted. Check case-insensitive collisions, visual fields,
+   reset capture, event order and every other physical byte, including
+   comments, opaque content, review/blocked records, BOM and terminators.
+   No re-encoding or text-mode serialisation. UTF-16 preservation alone
+   cannot satisfy the current UTF-8 rendering contract.
+3. Require both host and controlled reports. Recompute the per-document
+   Phase 3D sampling schedule with the pinned focus and standard budget.
+   Require exact timestamps, canvas, sample digests, zero deltas, visible
+   output and coverage of every alias. Host UNVERIFIED can carry exact
+   sampled evidence. No corpus totals are used by the gate.
+4. Require the active fontconfig provider for F3, complete reviewed pins,
+   verified episode-local attachment IDs, UIDs, hashes and track binding,
+   identical ordered batches and verified selected file hashes and faces.
+   Recheck the F3 decision. F2 synthesis diagnostics supply context only.
+   Recompute F1 for the pack, retaining ambiguity across distinct attachment
+   UIDs even when they share bytes. A static conflict blocks evaluation.
+5. Require a matching receipt. READY requires CONTROLLED_EQUIVALENT with
+   verified association and no outstanding authority ambiguity. REVIEW
+   covers controlled fallback (including missing glyphs), pack-only
+   PROVENANCE_UNVERIFIED or ambiguous F1 identity. No global authored-font
+   EQUIVALENT verdict is required. BLOCKED covers missing mandatory proof,
+   invalid structure, inconsistent evidence, mismatches and contamination.
+   STALE_EVIDENCE covers changed source, candidate, scope, versions or pins.
+   UNSUPPORTED covers environments without the required rendering capability
+   or usable prior controlled proof. A skipped acceptance check supplies none.
+
+### Future filesystem contract — design only
+
+Re-read and recheck the source, evidence, candidate and destination immediately
+before publication. Use an explicit managed destination distinct from the
+source, reject aliases via hard links or symlinks, and never overwrite an
+existing file. Pin the destination directory identity and use a private
+exclusive same-directory temporary file. Write the validated bytes in binary
+mode, flush, fsync and verify the full digest before atomic no-replace
+installation. Recheck the installed file and sync its directory before
+reporting success. No check-then-overwrite fallback.
+
+Disk full, permission loss, interruption, a vanished or replaced directory,
+a collision, changed input or checksum failure abort the operation. Remove
+only owned temporary files. After installation, report verification failure
+and quarantine or remove only a provably owned, unchanged installation.
+If ownership or durability is uncertain, report the exact recovery state
+and require review. Recovery must distinguish an interrupted installation
+from a completed one. Never delete or replace unrelated files.
+
+A future protected record should reference schema, verdict, source, candidate
+and output SHA-256, semantic and plan fingerprints, receipt and render
+references, destination identity and UTC completion time. Couple its success
+state to verified installation. An interrupted or failed record must never
+report a completed publication. No record persistence exists in Phase 3E.

@@ -20,9 +20,10 @@ distinguishes prototype evidence from production readiness.
 | Phase 3B canonical mapping | EXPERIMENTAL, read-only. Proposals checked on 11 tracks |
 | Phase 3C in-memory candidates | EXPERIMENTAL. Structural checks and provenance-bound replay passed on 11 tracks |
 | Phase 3D sampled rendering | EXPERIMENTAL. Historical rendering UNVERIFIED due to incomplete font context |
-| Phase 3D-F1 font authority | EXPERIMENTAL read-only inventory. Bleach 12 has incomplete container evidence, including duplicate attachment identities. Episodes 01 and 13 remain UNKNOWN. Historical rendering remains UNVERIFIED. Phase 3E remains blocked. |
-| Phase 3D-F2 renderer diagnostics | EXPERIMENTAL. Isolated synthetic probes only. Historical rendering remains UNVERIFIED and Phase 3E remains blocked. |
-| Phase 3D-F3 recovered fonts | EXPERIMENTAL sampled transformation. Four controlled matches without observed fallback, six with fallback, one related revision. Authored rendering remains UNVERIFIED. Publication and Phase 3E remain blocked. |
+| Phase 3D-F1 font authority | EXPERIMENTAL read-only inventory. The original Bleach 12 inventory left episodes 01 and 13 UNKNOWN. Phase 3E separately evaluates the three recovered packs with episode-local provenance. Historical rendering remains UNVERIFIED. |
+| Phase 3D-F2 renderer diagnostics | EXPERIMENTAL. Isolated synthetic probes only. Historical rendering remains UNVERIFIED. |
+| Phase 3D-F3 recovered fonts | EXPERIMENTAL sampled transformation. Four controlled matches without observed fallback, six with fallback, one related revision. Authored rendering remains UNVERIFIED. Publication remains blocked. |
+| Phase 3E readiness | EXPERIMENTAL, read-only gate for one exact candidate. Authored-font equivalence remains UNVERIFIED. No ASS writer, CLI or remux integration. |
 | Fusion write path | NOT VALIDATED |
 
 See the [test matrix](TEST_MATRIX.md) for the provenance and limits of each result.
