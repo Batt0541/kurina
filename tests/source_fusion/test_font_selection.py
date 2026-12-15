@@ -3,13 +3,13 @@ from dataclasses import replace
 from hashlib import sha256
 import os
 from pathlib import Path
-from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from kurina.source_fusion import font_selection as fs
 from kurina.source_fusion.font_authority import State, match
+from . import acceptance_font_selection as acceptance
 from .test_font_authority import discover, sfnt
 
 Probe = fs.Probe
@@ -33,10 +33,9 @@ class SelectionTests(unittest.TestCase):
         asset = replace(self.asset, faces=(face,))
         log = (f"Using font provider {provider}\nfontselect: ({p.family}, {p.weight}, "
                f"{100 if p.italic else 0}) -> {path or self.file}, {index}, DemoPS\n{extra}")
-        proc = CompletedProcess([], 0, bytes([255])*640*160*3, log.encode())
-        with patch.object(fs.subprocess, "run", return_value=proc) as run:
-            result = fs._observe(p, {}, {str(self.file): asset}, checked)
-        self.assertIn(f"Probe,{p.family},64", run.call_args.kwargs["input"].decode())
+        with patch.object(fs.renderer_input, "render", return_value=(bytes([255])*640*160*3, log)) as run:
+            result = fs._observe(p, {}, {str(self.file): asset}, checked, "ffmpeg")
+        self.assertIn(f"Probe,{p.family},64", run.call_args.args[1].decode())
         return result
 
     def pair(self, bold, italic):
@@ -131,6 +130,22 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(r.isolation, "HOST_CONTAMINATION_POSSIBLE")
         self.assertIsNone(r.selections[0].digest)
         self.assertEqual(r.verdict, "UNVERIFIED")
+
+    def test_coretext_acceptance_skip(self):
+        run = self.observe(Probe("Demo"), provider="coretext")
+        self.assertEqual(run.verdict, "UNVERIFIED")
+        with self.assertRaisesRegex(unittest.SkipTest, "CoreText"):
+            acceptance.SelectionAcceptance().check_primary([fs.Result((run, run))] * 19)
+
+    def test_fontconfig_contamination_fails_acceptance(self):
+        run = self.observe(Probe("Demo"), checked=False)
+        with self.assertRaises(AssertionError):
+            acceptance.SelectionAcceptance().check_primary([fs.Result((run, run))] * 19)
+
+    def test_unknown_provider_fails_acceptance(self):
+        run = self.observe(Probe("Demo"), provider="unknown")
+        with self.assertRaisesRegex(AssertionError, "Unknown"):
+            acceptance.SelectionAcceptance().check_primary([fs.Result((run, run))] * 19)
 
     def test_wrong_provider(self):
         self.assertEqual(self.observe(Probe("Demo"), provider="coretext").verdict, "UNVERIFIED")

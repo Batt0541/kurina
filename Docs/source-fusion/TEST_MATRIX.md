@@ -212,6 +212,29 @@ and tampering. These results establish neither rendered nor font equivalence.
 
 ## Phase 3D sampled rendering
 
+F3.1 uses the same temporary ASS input for host rendering, F2 and F3.
+Linux FFmpeg 7.1.5 with libass and fontconfig retains the F3 results below.
+Linux FFmpeg 9.1 with libass accepts both stdin and file inputs. Without
+the subtitles filter, both fail with exit 8 in the 9.1 control build.
+`test_renderer_input.py` covers private byte-exact input, cleanup, unusual
+paths, capability checks and failure diagnostics.
+
+On the user's Mac, standard Homebrew FFmpeg 9.1 lacked libass and the
+`subtitles` filter, causing exit 8. Homebrew ffmpeg-full 9.1_1 restored
+rendering. The adapter checks PATH and then installed ffmpeg-full under
+/opt/homebrew and /usr/local on macOS. With libass 0.17.5, CoreText was
+active despite compiled fontconfig support. All 11 host comparisons had
+96/96 exact pairs each (1,056/1,056 total) and covered 102/102 aliases.
+
+F2 was deterministic but UNVERIFIED with HOST_CONTAMINATION_POSSIBLE and
+UNRESOLVED synthesis. F3 returned BLOCKED (Unverified font provider).
+Private acceptance skips only the controlled assertions for recognised
+CoreText after checking the evidence, including independent F3 host
+pixels, samples and aliases. Unknown or mixed providers, renderer errors,
+changed assets and failed fontconfig isolation or traces fail acceptance.
+Linux/fontconfig remains the authority for controlled F2/F3 evidence.
+Historical authored equivalence remains UNVERIFIED and Phase 3E BLOCKED.
+
 Public tests cover deterministic sampling and RGB metrics. Optional integration
 controls require FFmpeg/libass and a locally verifiable DejaVu Sans face.
 Japanese-script coverage additionally uses Noto Sans CJK JP. Missing tools or

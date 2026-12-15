@@ -1,4 +1,5 @@
 """Portable trace checks plus opt-in-capable real FFmpeg mutation controls."""
+from contextlib import nullcontext
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
@@ -6,10 +7,14 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+
+from kurina.source_fusion import renderer_input
 
 from kurina.source_fusion import controlled_render as cr
 from kurina.source_fusion.canonical_transform import transform
 from kurina.source_fusion.font_authority import Kind, Provenance
+from . import acceptance_controlled_render as acceptance
 from .test_font_authority import sfnt
 from .test_render_validation import FONT, prepare, script, style
 
@@ -48,6 +53,50 @@ class TraceTests(unittest.TestCase):
     def render(self, pins=None):
         raw = self.doc.reconstruct()
         return cr.compare(raw, raw, self.plan, self.root, pins or self.pins)
+
+    def coretext(self):
+        with patch.object(cr, "_private_fonts", return_value=nullcontext(({}, {}, True))), \
+                patch.object(renderer_input, "renderer", return_value="ffmpeg"), \
+                patch.object(renderer_input, "version", return_value="test"), \
+                patch.object(cr.rgb, "_inventory", return_value={}), \
+                patch.object(renderer_input, "render", return_value=(b"", "Using font provider coretext")):
+            result = self.render()
+        self.assertEqual(result.verdict, cr.Verdict.BLOCKED)
+        self.assertEqual(result.reason, "Unverified font provider")
+        return result
+
+    def check_acceptance(self, result, host, provider="coretext"):
+        active, _ = acceptance.ControlledAcceptance().check_document(
+            result, {provider}, self.plan, host)
+        acceptance.require_controlled({active})
+
+    def test_coretext_render_only_skip(self):
+        host = replace(self.rgb, renderer="test / coretext", points=self.rgb.points*96,
+                       samples=self.rgb.samples*96)
+        with self.assertRaisesRegex(unittest.SkipTest, "CoreText"):
+            self.check_acceptance(self.coretext(), lambda: host)
+
+    def test_process_failure_cannot_skip(self):
+        result = replace(self.coretext(), reason="FFmpeg process failure")
+        with self.assertRaises(AssertionError):
+            self.check_acceptance(result, lambda: self.rgb)
+
+    def test_coretext_pixel_failure_cannot_skip(self):
+        changed = replace(self.rgb.samples[0], delta=cr.rgb.metrics(bytes(3), b"rgb", 1, 1))
+        host = replace(self.rgb, renderer="test / coretext", points=self.rgb.points*96,
+                       samples=(changed,)*96)
+        with self.assertRaises(AssertionError):
+            self.check_acceptance(self.coretext(), lambda: host)
+
+    def test_fontconfig_trace_failure_cannot_skip(self):
+        result = replace(self.coretext(), isolated=True, original=self.trace,
+                         verdict=cr.Verdict.CONTROLLED_MISMATCH)
+        with self.assertRaises(AssertionError):
+            self.check_acceptance(result, lambda: self.rgb, "fontconfig")
+
+    def test_mixed_providers_cannot_skip(self):
+        with self.assertRaises(AssertionError):
+            acceptance.require_controlled(set(acceptance.Capability))
 
     def test_missing_font(self):
         self.file.unlink()
@@ -137,7 +186,7 @@ class TraceTests(unittest.TestCase):
 class MutationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not all(shutil.which(x) for x in ("ffmpeg", "fc-list", "fc-match")):
+        if not all(shutil.which(x) for x in ("fc-list", "fc-match")):
             raise unittest.SkipTest("Requires FFmpeg and fontconfig")
         path = Path(subprocess.check_output(["fc-match", "-f", "%{file}", FONT]).decode())
         if path.name != "DejaVuSans.ttf" or not path.is_file():
@@ -152,10 +201,16 @@ class MutationTests(unittest.TestCase):
         cls.pins = (record(file, cls.doc),)
         cls.candidate = transform(cls.doc, cls.plan)
         result = cr.validate(cls.raw, cls.candidate, cls.plan, cls.root, cls.pins)
-        if result.reason == "Unverified font provider" or "FFmpeg/libass failed" in result.reason:
+        if result.reason == "Unverified font provider" or result.reason.startswith("Renderer unavailable:"):
             raise unittest.SkipTest("Requires fontconfig-backed libass")
         if result.verdict != cr.Verdict.CONTROLLED_EQUIVALENT:
             raise AssertionError(result.reason)
+
+    def test_controlled_uses_shared_input(self):
+        with patch.object(renderer_input, "render", wraps=renderer_input.render) as render:
+            result = cr.validate(self.raw, self.candidate, self.plan, self.root, self.pins)
+        self.assertEqual(result.verdict, cr.Verdict.CONTROLLED_EQUIVALENT)
+        self.assertEqual([c.args[1] for c in render.call_args_list], [self.raw, self.candidate.candidate])
 
     def change(self, index, value):
         old = style(self.plan.aliases[0].alias, FONT)

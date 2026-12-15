@@ -235,11 +235,16 @@ outside this contract. No file publication, rendering or font proof is provided.
 `render_validation.validate(source_bytes, candidate, plan)` compares a trusted
 standalone UTF-8 ASS source with its Phase 3C result. Both digests are checked.
 `compare` also accepts deliberately different synthetic controls. The adapter
-requires FFmpeg with lavfi and the libass subtitles filter. It feeds the full
-ASS stream to pipe:0 inside the lavfi input graph so filter reinitialisation
-does not consume stdin twice. Raw RGB24 frames return through pipe:1. No ASS,
-video, frame or report file is created. FFREPORT is removed from the child
-environment. Earlier structural checks remain independently required.
+requires FFmpeg with lavfi and the libass subtitles filter.
+Phase 3D, F2 and F3 share `renderer_input`. Each render writes the supplied
+bytes unchanged to a private temporary `input.ass` (0600). FFmpeg runs without
+a shell in that directory. Only the fixed relative filename enters the filter
+graph, so spaces, quotes and punctuation in parent paths need no escaping.
+The child has no stdin or FFREPORT. Raw RGB24 frames return through pipe:1.
+The directory is removed on success and on exceptions. No subtitle, frame,
+video or report is published. Earlier structural checks remain independently
+required. Failures distinguish unavailable filters, subtitle input errors,
+process errors, frame length and timestamp discrepancies with bounded stderr.
 
 Use matching positive even PlayRes dimensions up to 4096 per axis with square
 pixels, a neutral gray canvas and the document's own script and override data.
@@ -329,8 +334,11 @@ No historical ASS input, publication or remux action is provided.
 Only temporary copies of explicitly supplied fonts and a private fontconfig
 configuration/cache are used. A matching child fc-list inventory, fontconfig
 provider and verified selection paths, digests and indices are required.
-Unverifiable isolation reports HOST_CONTAMINATION_POSSIBLE. This approach
-does not establish CoreText behaviour. Binary and face identity describe
+Unverifiable isolation reports HOST_CONTAMINATION_POSSIBLE. The active
+libass provider determines capability. CoreText supports host rendering
+only for this proof, even when FFmpeg includes fontconfig. Private acceptance
+may skip controlled isolation on CoreText while F2 stays UNVERIFIED and F3
+stays BLOCKED. Fontconfig must pass all isolation and trace checks. Binary and face identity describe
 renderer inputs. Container IDs and UIDs remain separate F1 evidence.
 
 A named family can select a non-400 face at weight 400. An observed choice

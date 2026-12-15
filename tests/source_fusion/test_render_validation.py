@@ -1,12 +1,14 @@
 """Public rendering controls. Integration requires a known fontconfig face."""
 from hashlib import sha256
 from pathlib import Path
+import os
 import shutil
 from tempfile import TemporaryDirectory
 import subprocess
 import unittest
 from unittest.mock import patch
 
+from kurina.source_fusion import renderer_input
 from kurina.source_fusion.ass import parse_ass
 from kurina.source_fusion.canonical_transform import transform
 from kurina.source_fusion.render_validation import (
@@ -78,11 +80,16 @@ class RenderLogicTests(unittest.TestCase):
 class RendererTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not shutil.which("ffmpeg") or not shutil.which("fc-list"):
+        if not shutil.which("fc-list"):
             raise unittest.SkipTest("FFmpeg and fontconfig required")
-        filters = subprocess.check_output(["ffmpeg", "-hide_banner", "-filters"])
+        try:
+            renderer_input.renderer(os.environ)
+        except ValueError as exc:
+            if str(exc).startswith("Renderer unavailable:"):
+                raise unittest.SkipTest(str(exc)) from exc
+            raise
         families = subprocess.check_output(["fc-list", ":","family"]).decode()
-        if b" subtitles " not in filters or FONT not in families.splitlines():
+        if FONT not in families.splitlines():
             raise unittest.SkipTest("Requires FFmpeg subtitles filter and DejaVu Sans")
         probe = compare(script().encode(), script().encode())
         if probe.fonts.status != FontStatus.COMPLETE and probe.state != State.BLOCKED:
@@ -187,13 +194,15 @@ class RendererTests(unittest.TestCase):
     def test_repeated(self):
         self.assertEqual(self.equivalent(), self.equivalent())
 
-    def test_immutable_pipe_only(self):
+    def test_immutable_temporary_input(self):
         data = script().encode()
         doc, plan = prepare(script())
         result = transform(doc, plan)
         with TemporaryDirectory() as folder:
             with patch.dict("os.environ", {"FFREPORT": f"file={folder}/trace.log", "TMPDIR": folder}):
-                self.assertEqual(validate(data, result, plan).state, State.EQUIVALENT)
+                with patch.object(renderer_input, "render", wraps=renderer_input.render) as render:
+                    self.assertEqual(validate(data, result, plan).state, State.EQUIVALENT)
+                self.assertEqual([c.args[1] for c in render.call_args_list], [data, result.candidate])
             self.assertEqual(list(Path(folder).iterdir()), [])
         self.assertEqual(sha256(data).hexdigest(), result.source_digest)
         self.assertEqual(sha256(result.candidate).hexdigest(), result.candidate_digest)

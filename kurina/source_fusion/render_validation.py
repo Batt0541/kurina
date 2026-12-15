@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 
+from . import renderer_input
 from .ass import Track, parse_ass
 from .canonical_models import CanonicalPlan
 from .canonical_transform import CandidateTransform
@@ -194,20 +195,13 @@ def _inventory(env):
             for file, index, names in (row.split("\t") for row in data.splitlines() if row.count("\t") == 2)}
 
 
-def _render(data, canvas, points, env, observe=None):
+def _render(data, canvas, points, env, binary, observe=None):
     width, height = canvas
-    # Put subtitles INSIDE the lavfi input so graph negotiation cannot reopen stdin.
     pts = "+".join(f"{p.ms}*eq(N,{i})" for i, p in enumerate(points))
     graph = (f"color=gray:s={width}x{height}:r=1:d={len(points)},format=rgb24,"
-             f"settb=1/1000,setpts='{pts}',subtitles=filename='pipe\\:0',showinfo")
-    command = ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-f", "lavfi", "-i", graph,
-               "-fps_mode", "passthrough", "-threads", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"]
-    proc = subprocess.run(command, input=data, capture_output=True, timeout=45, env=env)
-    log = proc.stderr.decode(errors="replace")
-    observed = [int(n) for n in re.findall(r"showinfo[^\n]*\bn:\s*\d+ pts:\s*(\d+)", log)]
-    if (proc.returncode or len(proc.stdout) != width*height*3*len(points)
-            or observed != [p.ms for p in points] or "time_base: 1/1000" not in log):
-        raise ValueError("FFmpeg/libass failed or returned unexpected frames or timestamps")
+             f"settb=1/1000,setpts='{pts}'")
+    frames, log = renderer_input.render(binary, data, graph, canvas, env,
+                                        timestamps=tuple(p.ms for p in points))
     details = tuple(re.findall(r"(?:libass (?:API version|source)|Using font provider)[: ]+([^\n]+)", log))
     selections = tuple(re.findall(r"fontselect: ([^\n]+)", log))
     fallback = bool(re.search(r"Glyph .*not found|failed to find|fallback", log, re.I))
@@ -215,7 +209,7 @@ def _render(data, canvas, points, env, observe=None):
         fallback = True
     if observe is not None:
         observe(points, details, log)
-    return proc.stdout, details, selections, fallback
+    return frames, details, selections, fallback
 
 
 def _font_context(required, inventory, logs):
@@ -285,15 +279,15 @@ def _compare(source, candidate, plan, focus, budget, env, observe=None):
         points = select_points(source_track, plan, focus=focus, budget=budget)
         if not points:
             raise ValueError("No Dialogue samples")
-        renderer = subprocess.run(["ffmpeg", "-version"], capture_output=True, timeout=10,
-                                  check=True, env=env).stdout.decode().splitlines()[0]
+        binary = renderer_input.renderer(env)
+        renderer = renderer_input.version(binary, env)
         inventory = _inventory(env)
         size = canvas[0]*canvas[1]*3
         batch = max(1, min(32, 64*1024*1024//size))
         for start in range(0, len(points), batch):
             chunk = points[start:start+batch]
-            a, *left = _render(source, canvas, chunk, env, observe)
-            b, *right = _render(candidate, canvas, chunk, env, observe)
+            a, *left = _render(source, canvas, chunk, env, binary, observe)
+            b, *right = _render(candidate, canvas, chunk, env, binary, observe)
             if not left[0] or left[0] != right[0] or logs and left[0] != logs[0][0][0]:
                 raise ValueError("Inconsistent or missing renderer identity")
             logs.append((left, right))

@@ -7,10 +7,10 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import re
-import subprocess
 from tempfile import TemporaryDirectory
 from xml.sax.saxutils import escape
 
+from . import renderer_input
 from .font_assets import Asset, Face, inventory
 from .render_validation import _inventory
 
@@ -171,15 +171,9 @@ def _row_slope(frame):
     return sum(w*(y-centre)*x for y, x, w in rows) / variance if variance else 0.0
 
 
-def _observe(p, env, files, checked):
-    graph = r"color=black:s=640x160:r=1:d=1,format=rgb24,subtitles=filename='pipe\:0'"
-    proc = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-f", "lavfi",
-                           "-i", graph, "-frames:v", "1", "-threads", "1", "-pix_fmt", "rgb24",
-                           "-f", "rawvideo", "pipe:1"], env=env, input=_fixture(p),
-                          capture_output=True, timeout=30, check=True)
-    if len(proc.stdout) != 640*160*3:
-        raise ValueError("Expected one RGB frame")
-    log = proc.stderr.decode(errors="replace")
+def _observe(p, env, files, checked, binary):
+    graph = "color=black:s=640x160:r=1:d=1,format=rgb24"
+    frames, log = renderer_input.render(binary, _fixture(p), graph, (640, 160), env)
     renderer = tuple(re.findall(r"(?:libass (?:API version|source)|Using font provider)[: ]+([^\n]+)", log))
     lines = re.findall(r"fontselect: ([^\n]+)", log)
     parsed = tuple(_selection(line, files) for line in lines)
@@ -188,11 +182,11 @@ def _observe(p, env, files, checked):
         r"(?:Glyph .*?not found|failed to find|fallback|Using default font)[^\n]*", log, re.I))
     isolated = (checked and "fontconfig" in renderer and bool(parsed)
                 and all(s and s.face for s in parsed))
-    ink = sum(proc.stdout[::3])  # White on black; one channel measures total glyph intensity.
+    ink = sum(frames[::3])  # White on black; one channel measures total glyph intensity.
     fallback, verdict = _classify(p, selected, isolated, diagnostics, ink)
     return Observation(p, renderer, selected, diagnostics,
                        "ISOLATED" if isolated else "HOST_CONTAMINATION_POSSIBLE",
-                       fallback, sha256(proc.stdout).hexdigest(), ink, _row_slope(proc.stdout), verdict)
+                       fallback, sha256(frames).hexdigest(), ink, _row_slope(frames), verdict)
 
 
 def diagnose(root: Path, probes: tuple[Probe, ...], repeats=3, *, exclude=(), source_order=False) -> tuple[Result, ...]:
@@ -203,7 +197,8 @@ def diagnose(root: Path, probes: tuple[Probe, ...], repeats=3, *, exclude=(), so
     if not assets:
         raise ValueError("No private fonts supplied")
     with _private_fonts(root, assets, source_order) as (env, files, checked):
-        return tuple(Result(tuple(_observe(p, env, files, checked) for _ in range(repeats)))
+        binary = renderer_input.renderer(env)
+        return tuple(Result(tuple(_observe(p, env, files, checked, binary) for _ in range(repeats)))
                      for p in probes)
 
 

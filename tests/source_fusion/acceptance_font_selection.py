@@ -1,14 +1,17 @@
 """Private F2 diagnostics on the shared recovered pack. Requires no MKV."""
-import subprocess
+import os
 import unittest
 
+from kurina.source_fusion import renderer_input
 from kurina.source_fusion.font_assets import inventory
 from kurina.source_fusion.font_selection import Probe, diagnose, styling_evidence
 
 if __package__:
+    from .acceptance_provider import Capability, capability, require_controlled
     from .acceptance_ass_document import ROOT, corpus_paths
     from .container_evidence import evidence
 else:
+    from acceptance_provider import Capability, capability, require_controlled
     from acceptance_ass_document import ROOT, corpus_paths
     from container_evidence import evidence
 
@@ -25,6 +28,22 @@ CASES = (
 
 
 class SelectionAcceptance(unittest.TestCase):
+    def check_primary(self, results):
+        self.assertEqual(len(results), len(CASES))
+        capabilities = set()
+        for result in results:
+            self.assertTrue(result.deterministic)
+            run = result.runs[0]
+            self.assertTrue(run.renderer)
+            active = capability(run.renderer[-1])
+            capabilities.add(active)
+            if active == Capability.RENDER_ONLY:
+                self.assertEqual(run.isolation, "HOST_CONTAMINATION_POSSIBLE")
+                self.assertEqual(result.verdict, "UNVERIFIED")
+            else:
+                self.assertEqual(run.isolation, "ISOLATED")
+        require_controlled(capabilities)
+
     def test_selection(self):
         bundle = ROOT.parent / "Font_Authority/Bleach_12"
         root = bundle / "attachments"
@@ -37,7 +56,7 @@ class SelectionAcceptance(unittest.TestCase):
         self.assertEqual(len({p.uid for p in copies}), 2)
         self.assertEqual(len({p.recovered_digest for p in copies}), 1)
         try:
-            print(subprocess.check_output(["ffmpeg", "-version"]).decode().splitlines()[0])
+            print(renderer_input.version(renderer_input.renderer(os.environ), os.environ))
             results = diagnose(root, CASES)
             print("Renderer", results[0].runs[0].renderer)
             for result in results:
@@ -54,13 +73,11 @@ class SelectionAcceptance(unittest.TestCase):
                           s.reported_name, s.face.families if s.face else None,
                           s.face.full_names if s.face else None,
                           [(a.filename, a.digest[:12]) for a in assets if a.digest == s.digest])
-                self.assertTrue(result.deterministic)
                 if r.isolation == "ISOLATED":
                     self.assertGreater(r.ink, 0)
                     for selection in r.selections:
                         self.assertIn(selection.digest, {a.digest for a in assets})
-            if any(r.runs[0].isolation != "ISOLATED" for r in results):
-                self.skipTest("HOST_CONTAMINATION_POSSIBLE")
+            self.check_primary(results)
             singles = []
             for omitted in copies:
                 result, = diagnose(root, (Probe("olivier"),), exclude=(omitted.path,))
