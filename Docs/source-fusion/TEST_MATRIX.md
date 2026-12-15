@@ -236,3 +236,32 @@ All 11 documents required substitution or fallback. Their local selection
 traces agreed, but original font attachments were unavailable. Historical
 rendering remains UNVERIFIED. Native karaoke and reset syntax are exercised
 separately by synthetic controls. No publication or remux is involved.
+
+### Phase 3D-F1 — private font authority
+
+Synthetic SFNT tables exercise family aliases, collections, binary conflicts,
+provenance scope, Unicode mappings and variable faces. ASS cases cover
+declarations, resets, vertical requests, inline changes and style flags.
+
+Run `python -m unittest discover -s tests/source_fusion -p acceptance_font_authority.py`
+against the Phase 3A manifest. The 11 recovered documents contain 22 distinct
+declared names plus 68 inline requests for `international playboy`, giving
+23 names. Verify hashes before and after. The harness reports private assets
+under optional `local-fixtures/source-fusion/Font_Authority/`. Passing the
+inventory alone verifies requirements and immutability only.
+
+The optional Bleach_12 bundle supplies identification JSON, source and
+attachment SHA-256 lists, attachments and four extracted subtitles. The
+private helper trusts the supplied extraction association with the source
+hash. It cannot independently verify an absent MKV. It checks attachment
+metadata, recovered bytes and exact ordered Style, Dialogue and
+Comment streams separately. Three pairs move an intact trailing Comment
+block before Dialogue. Combined event order differs in these pairs. Reject
+interleaving, within-stream reordering and any record addition or loss.
+Different line endings are permitted. Multiple distinct attachment UIDs for a
+single binary face remain AMBIGUOUS at the attachment level.
+The original ASS bytes remain subject to Phase 3A preservation checks.
+Only unique requested faces qualify for container authority. A broad font
+pack may include unrelated attachments or competing faces. Presence alone
+proves neither use nor release origin. No authority transfers to other episodes
+or establishes visual equivalence.

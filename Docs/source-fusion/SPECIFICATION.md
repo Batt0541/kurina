@@ -276,3 +276,44 @@ index and compares selection traces across both sides. Unobserved families,
 glyph fallback and unverifiable providers cannot establish complete coverage.
 COMPLETE describes locally observed faces only. No original MKV attachment
 identity, cross-platform fidelity or permission to publish follows from it.
+
+## Phase 3D-F1 — private font authority inventory
+
+The experimental inventory runs independently of Phase 3D. `requests(doc)`
+retains the document SHA-256, physical line, style and origin for declarations,
+Dialogue contexts, inline font changes, bold/italic requests and style resets.
+It preserves the authored spelling including vertical `@` and exposes a separate
+effective name. These are static requests, including unused declarations and
+intermediate overrides. They do not prove visible glyph use or renderer selection.
+
+`inventory(root)` reads explicit private TTF/OTF/TTC/OTC files recursively,
+skipping symlinks. An absent directory yields no assets and is never created.
+Display paths are root-relative. SHA-256 identifies the bytes, and the digest
+plus collection index identifies a face. Standard-library parsing reports
+available SFNT names, versions, weight, width, slant, variable axes, glyph
+counts and Unicode ranges (cmap formats 4/12). Coverage describes mappings
+only. No font installation, system discovery or rendering occurs.
+
+`match(request, assets, evidence)` compares case-folded authored/effective
+names against family aliases, full and PostScript names with exact weight
+and italic state. It never simulates synthetic styling. A named bold face
+requested with a regular flag can remain unresolved. Identical copies share
+a face identity. Multiple plausible identities are AMBIGUOUS. Unsupported
+metadata, unknown request attributes and variable face instances can yield
+UNKNOWN. A missing static match is MISSING. A digest conflict takes precedence.
+
+Provenance is supplied explicitly by a trusted caller, scoped to relative
+asset path and subtitle digest. Verified means the caller independently
+checked the source association. In descending evidential strength:
+
+1. Original attachment with container, track, attachment ID or UID and pinned bytes.
+2. Trusted historical attachment SHA-256 matching the recovered bytes.
+3. Reliably archived extraction with container, extraction reference and pinned bytes.
+4. Metadata or incomplete verification only (PARTIAL).
+5. Local bytes without historical evidence (LOCAL_UNVERIFIED).
+
+Only the first three can establish AUTHORITATIVE with verified document
+association. Current hashes, matching names, installed fonts and identical
+pixels cannot establish provenance. Document authority is UNKNOWN without
+usable evidence. Mixed coverage remains PARTIAL unless ambiguity or conflict
+requires review. This model grants no rendering or publication permission.

@@ -20,6 +20,7 @@ distinguishes prototype evidence from production readiness.
 | Phase 3B canonical mapping | EXPERIMENTAL, read-only. Proposals checked on 11 tracks |
 | Phase 3C in-memory candidates | EXPERIMENTAL. Structural checks and provenance-bound replay passed on 11 tracks |
 | Phase 3D sampled rendering | EXPERIMENTAL. Historical rendering UNVERIFIED due to incomplete font context |
+| Phase 3D-F1 font authority | EXPERIMENTAL read-only inventory. Bleach 12 has incomplete container evidence, including duplicate attachment identities. Episodes 01 and 13 remain UNKNOWN. Historical rendering remains UNVERIFIED. Phase 3E remains blocked. |
 | Fusion write path | NOT VALIDATED |
 
 See the [test matrix](TEST_MATRIX.md) for the provenance and limits of each result.
