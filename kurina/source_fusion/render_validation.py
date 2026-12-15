@@ -194,7 +194,7 @@ def _inventory(env):
             for file, index, names in (row.split("\t") for row in data.splitlines() if row.count("\t") == 2)}
 
 
-def _render(data, canvas, points, env):
+def _render(data, canvas, points, env, observe=None):
     width, height = canvas
     # Put subtitles INSIDE the lavfi input so graph negotiation cannot reopen stdin.
     pts = "+".join(f"{p.ms}*eq(N,{i})" for i, p in enumerate(points))
@@ -213,6 +213,8 @@ def _render(data, canvas, points, env):
     fallback = bool(re.search(r"Glyph .*not found|failed to find|fallback", log, re.I))
     if any("fontselect:" in line and " -> " not in line for line in log.splitlines()):
         fallback = True
+    if observe is not None:
+        observe(points, details, log)
     return proc.stdout, details, selections, fallback
 
 
@@ -249,12 +251,17 @@ def _font_context(required, inventory, logs):
 def compare(source: bytes, candidate: bytes, plan: CanonicalPlan | None = None, *,
             focus: tuple[int, ...] = (), budget: int = 96) -> RenderValidation:
     """Compare full trusted local ASS streams. Never persist frames or subtitles."""
+    env = os.environ.copy()
+    env.pop("FFREPORT", None)
+    return _compare(source, candidate, plan, focus, budget, env)
+
+
+def _compare(source, candidate, plan, focus, budget, env, observe=None):
+    """Shared bounded sampling and RGB comparison for host and controlled runs."""
     digests = (sha256(source).hexdigest(), sha256(candidate).hexdigest())
     points, canvas, samples, logs = (), (0, 0), [], []
     renderer = "unavailable"
     fonts = FontContext(FontStatus.BLOCKED)
-    env = os.environ.copy()
-    env.pop("FFREPORT", None)
     try:
         if plan and plan.digest != digests[0]:
             raise ValueError("Source does not match plan")
@@ -285,8 +292,8 @@ def compare(source: bytes, candidate: bytes, plan: CanonicalPlan | None = None, 
         batch = max(1, min(32, 64*1024*1024//size))
         for start in range(0, len(points), batch):
             chunk = points[start:start+batch]
-            a, *left = _render(source, canvas, chunk, env)
-            b, *right = _render(candidate, canvas, chunk, env)
+            a, *left = _render(source, canvas, chunk, env, observe)
+            b, *right = _render(candidate, canvas, chunk, env, observe)
             if not left[0] or left[0] != right[0] or logs and left[0] != logs[0][0][0]:
                 raise ValueError("Inconsistent or missing renderer identity")
             logs.append((left, right))

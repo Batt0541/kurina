@@ -285,3 +285,28 @@ gave identical inputs and frames. Missing Helvetica and Haettenschweiler
 selected XP Ziba in this private configuration. These observations apply
 only to the tested pack, text and renderer. Historical equivalence remains
 UNVERIFIED.
+
+### Phase 3D-F3 — controlled historical comparison
+
+Run `python -m unittest discover -s tests/source_fusion -p acceptance_controlled_render.py`
+with all three extracted bundles under the ignored Font_Authority directory
+or a temporary parent specified by KURINA_FONT_ROOT. Each Bleach_01, Bleach_12
+and Bleach_13 directory must contain its own identification and checksum
+records, attachments and extracted subtitles. Each associated document uses
+its episode's verified pack. The related Bleach 01 French Full revision has
+no track association. Keep all private evidence and diagnostic logs out of Git.
+
+The Linux fontconfig run compared 96 pairs per document. All 1,056 pairs and
+all 11 ordered trace pairs matched with 102/102 alias timestamps covered.
+Bleach 12 and 13 English tracks had no observed fallback. Both Bleach 01
+English tracks substituted XP Ziba for Tin Doghouse and lacked U+2B1B.
+Bleach 12 and 13 French Forced substituted XP Ziba for Helvetica and French
+Full for Haettenschweiler. Bleach 01 French Full remained provenance-unverified.
+These are observed outcomes. Acceptance checks the evidence and coverage
+without fixing verdict counts.
+
+Negative controls change the candidate family, bold, italic, size, colour,
+alignment and margin. Additional checks reject missing or modified assets,
+host faces, face-index changes, mismatched fallback, partial traces and lost
+alias coverage. Real mutation controls require FFmpeg, fontconfig-backed
+libass and an existing DejaVu Sans test face.

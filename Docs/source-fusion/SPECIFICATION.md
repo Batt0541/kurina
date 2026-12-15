@@ -341,3 +341,34 @@ glyph intensity supports emboldening. A decrease in the horizontal centroid
 slope down the frame supports oblique styling. Both controls are required
 for the combined inference. These are indirect measurements on fixed text.
 The logs expose no direct synthesis flags. No inference changes F1 authority.
+
+## Phase 3D-F3 — sampled transformation under recovered fonts
+
+`controlled_render.validate` binds source, Phase 3B plan and in-memory Phase
+3C candidate digests. The caller supplies one complete verified container
+manifest. F3 checks the attachment inventory against its pins, retains each
+attachment UID and requires document and track association for a controlled
+equivalence verdict. Identical binaries can share a renderer input. Their
+attachment identities stay distinct. Embedded ASS fonts are outside this scope.
+
+F3 reuses the Phase 3D RGB comparison and timestamp sampler. A private F2
+fontconfig environment contains the complete episode pack, including competing
+faces. Each side records ordered selections per timestamp batch, including
+requested family, weight, slant, selected file digest, index, PostScript name,
+substitution and glyph diagnostics. Batches do not identify the precise frame
+that triggered a selection. The result retains exact pixel metrics and alias
+coverage. Unobserved static requests remain outside the sampled claim.
+
+- CONTROLLED_EQUIVALENT requires isolated selections, matching traces, visible
+  output, exact sampled frames, complete alias sampling and no observed fallback.
+- CONTROLLED_EQUIVALENT_WITH_FALLBACK records the same transformation checks
+  with controlled substitution or glyph diagnostics. Even identical missing
+  glyphs can produce identical frames. Inspect failed lookups separately.
+- PROVENANCE_UNVERIFIED preserves diagnostic comparisons for unrelated revisions.
+- CONTROLLED_MISMATCH records differing pixels or ordered traces.
+- BLOCKED covers unsafe or incomplete evidence, including external selections,
+  unknown providers, damaged packs and incomplete sampling.
+
+The F3 verdict applies only to the sampled transformation on the tested renderer.
+The original host comparison, F1 authority decisions and F2 observations remain
+separate. No verdict grants authored font identity or publication permission.
