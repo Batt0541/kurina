@@ -265,3 +265,23 @@ Only unique requested faces qualify for container authority. A broad font
 pack may include unrelated attachments or competing faces. Presence alone
 proves neither use nor release origin. No authority transfers to other episodes
 or establishes visual equivalence.
+
+### Phase 3D-F2 — renderer selection diagnostics
+
+Run `python -m unittest discover -s tests/source_fusion -p acceptance_font_selection.py`
+with FFmpeg/libass, fontconfig and the private Bleach_12 bundle. The three
+recovered packs have identical binary multisets. The harness verifies the
+Bleach 12 extraction and probes its bytes without extending track provenance.
+Each case runs three times with SHA-based filenames and again with attachment
+order prefixes. Additional runs omit each olivier copy separately and remove
+the two Candara Light faces. Host leakage or unknown provider precludes a
+verified observation. Synthetic unit tests use simulated logs and metrics.
+
+On Linux with FFmpeg 7.1.5 and libass 0.17.3, Qlassik Bold and Raleigh LT Std
+selected the 700 and 600 faces at 400. Baar108 and Jester108 retained their
+regular faces under styling. Candara at 400 selected the Light variants,
+changing to the regular variants when Light was removed. Both olivier copies
+gave identical inputs and frames. Missing Helvetica and Haettenschweiler
+selected XP Ziba in this private configuration. These observations apply
+only to the tested pack, text and renderer. Historical equivalence remains
+UNVERIFIED.

@@ -317,3 +317,27 @@ association. Current hashes, matching names, installed fonts and identical
 pixels cannot establish provenance. Document authority is UNKNOWN without
 usable evidence. Mixed coverage remains PARTIAL unless ambiguity or conflict
 requires review. This model grants no rendering or publication permission.
+
+## Phase 3D-F2 — experimental renderer font-selection diagnostics
+
+`font_selection.diagnose` sends single-request synthetic ASS through FFmpeg
+and reads one RGB frame per process. Probes carry family and bold/italic
+flags. Results retain the libass request, selected SHA-256 and face index,
+names, fallback diagnostics, frame hash and metrics for each repetition.
+No historical ASS input, publication or remux action is provided.
+
+Only temporary copies of explicitly supplied fonts and a private fontconfig
+configuration/cache are used. A matching child fc-list inventory, fontconfig
+provider and verified selection paths, digests and indices are required.
+Unverifiable isolation reports HOST_CONTAMINATION_POSSIBLE. This approach
+does not establish CoreText behaviour. Binary and face identity describe
+renderer inputs. Container IDs and UIDs remain separate F1 evidence.
+
+A named family can select a non-400 face at weight 400. An observed choice
+does not establish a general nearest-weight algorithm. Synthetic styling
+is inferred only from repeated, identical static face selections without
+fallback and changed frame hashes under single-flag controls. Increased
+glyph intensity supports emboldening. A decrease in the horizontal centroid
+slope down the frame supports oblique styling. Both controls are required
+for the combined inference. These are indirect measurements on fixed text.
+The logs expose no direct synthesis flags. No inference changes F1 authority.
