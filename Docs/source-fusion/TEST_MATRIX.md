@@ -195,3 +195,17 @@ and six song layers. Episode 12 separates Secondary and Extra on one style.
 Episode 13 separates introductions from all 13 English Special transfers
 and preserves seven jitter components. Synthetic checks exercise collisions,
 missing references, resets and unsupported declarations. No ASS was transformed.
+
+## Phase 3C candidate structure
+
+Run `python -m unittest discover -s tests/source_fusion -p acceptance_canonical_transform.py`.
+All 11 historical candidates reparsed and replayed byte-identically in memory.
+They added 102 cloned declarations and changed 44,737 eligible Style references.
+The 1,974 review records, five blocked empty clips and 873 Comment events
+remained byte-identical. Source hashes and fixture directory inventory matched.
+
+Checks cover the episode 01 graphics, song layers and French caption components,
+episode 12 shared Secondary/Extra style and episode 13 introductions, 13 Special
+transfers and seven jitter components. Synthetic cases exercise reordered fields,
+UTF-8 and BOM-marked UTF-16, mixed terminators, resets, stale plans, collisions
+and tampering. These results establish neither rendered nor font equivalence.

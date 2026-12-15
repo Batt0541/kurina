@@ -198,3 +198,34 @@ Bare ASS resets refer to the assigned presentation. Named resets must resolve
 exactly to retained original declarations. Ambiguous override structure is
 blocked. This is a conservative reference check, not a complete override parser.
 No plan establishes rendering equivalence or timeline safety.
+
+## Phase 3C in-memory candidates
+
+`canonical_transform.transform(document, plan)` accepts the exact Phase 3A
+source and a supported Phase 3B plan. It rechecks source bytes, identities,
+reset references and alias allocation using the original semantic evidence.
+A stale plan, inconsistent mapping, collision, malformed layout or ambiguous
+style insertion point raises `CandidateError` without returning a candidate.
+The initial implementation requires one V4+ Styles section and a common
+declared layout across its styles. Insertion needs a terminated final style.
+
+Aliases follow the final original declaration in plan order, using that
+declaration's line ending. Each clone changes only the Name token and adopts
+that terminator. Eligible Dialogue records change only the Style token.
+Declared columns locate both tokens, including in reordered formats.
+Original declarations, field padding, override text, named and bare resets,
+non-eligible records, comments and opaque data survive unchanged.
+
+The candidate must reparse. Removing the exact alias block must recover
+the source record sequence, with only the planned reference substitutions.
+Validation compares unedited records byte-for-byte, checks every lexical
+field and prefix on edits, verifies reset bindings, encoding, BOM and final
+newline, and records each permitted difference by original identity and
+candidate line. Successful construction establishes structural checks only.
+
+For replay, pass the parsed candidate to `transform` with the same plan and
+`original=document`. The complete permitted-difference check must succeed
+against the original before returning the existing bytes unchanged. Counts
+describe differences from the original even on replay. A KRN prefix alone
+never establishes ownership. Independent replanning of renamed material is
+outside this contract. No file publication, rendering or font proof is provided.
