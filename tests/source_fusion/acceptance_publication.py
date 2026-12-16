@@ -11,6 +11,7 @@ from kurina.source_fusion.ass import parse_ass
 from kurina.source_fusion.ass_document import parse_document
 from kurina.source_fusion.canonical_plan import plan_document
 from kurina.source_fusion.canonical_transform import transform
+from kurina.source_fusion.fallback import Repeat
 from kurina.source_fusion.font_assets import inventory
 from kurina.source_fusion.font_authority import State
 from kurina.source_fusion.publication import (
@@ -30,6 +31,7 @@ class PublicationAcceptance(unittest.TestCase):
     def test_corpus(self):
         base = Path(os.environ.get("KURINA_FONT_ROOT", ROOT.parent / "Font_Authority"))
         counts = Counter()
+        repeated = Counter()
         pairs = aliases = 0
         self.addCleanup(lambda before=snapshot(ROOT): self.assertTrue(before == snapshot(ROOT)))
         for folder, group in groupby(corpus_paths(ROOT), key=lambda path: path.parent):
@@ -104,8 +106,36 @@ class PublicationAcceptance(unittest.TestCase):
                 self.assertEqual(len(host.samples), 96)
                 self.assertEqual(len(result.comparison.samples), 96)
                 self.assertTrue(result.equal_traces)
+                # Each call creates a new isolated font directory and fresh FFmpeg processes.
+                second = controlled_render.validate(data, candidate, plan, root, pins, focus=focus)
+                self.assertTrue(second == result, "Isolated F3 repeat differed")
+                rerun = replace(bundle_data, repeat=Repeat("first", "second", second))
+                fresh = capture_receipt(rerun)
+                r2 = evaluate_publication_readiness(path.read_bytes(), candidate.candidate,
+                                                    scope, rerun, fresh)
+                repeated[r2.verdict] += 1
+                reasons = {c.code for c in r2.checks if c.state is Verdict.REVIEW}
+                print("R2", folder.name, path.stem, r2.authority, decision.verdict.value,
+                      r2.verdict.value, sorted(reasons),
+                      [(x.original.family, x.original.weight, x.original.slant,
+                        x.original.digest[:12], x.original.index, x.deterministic, x.equivalent,
+                        x.reason) for x in r2.fallbacks], flush=True)
+                self.assertIs(r2.authority, decision.authority)
+                self.assertEqual(r2.rendering_inputs, groups)
+                self.assertIn("freshness", {check.code for check in r2.checks})
+                if path.stem.startswith("French") and path != revision:
+                    family = "Helvetica" if path.stem == "French Forced" else "Haettenschweiler"
+                    self.assertEqual({x.original.family for x in r2.fallbacks}, {family})
+                    self.assertTrue(all(x.equivalent and x.deterministic and x.original == x.candidate
+                                        and x.original.reported_name == "XPZiba" for x in r2.fallbacks))
+                    self.assertEqual(reasons, {"unknown_font_authority"} if family == "Helvetica" else set())
+                else:
+                    self.assertEqual(reasons, set(reviews))
+                promoted = path.stem == "French Full" and path != revision
+                self.assertIs(r2.verdict, Verdict.READY if promoted else decision.verdict)
                 pairs += len(host.samples)
                 aliases += len(host.covered_aliases)
-        print("TOTAL", counts)
+        print("TOTAL", counts, repeated)
+        self.assertEqual(repeated, {Verdict.REVIEW: 5, Verdict.READY: 6})
         self.assertEqual(counts, {Verdict.REVIEW: 7, Verdict.READY: 4})
         self.assertEqual((pairs, aliases), (1056, 102))

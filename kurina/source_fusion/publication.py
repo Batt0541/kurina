@@ -13,12 +13,13 @@ from .ass_document import parse_document
 from .canonical_models import CanonicalPlan
 from .canonical_plan import plan_document
 from .canonical_transform import CandidateTransform, transform
+from . import fallback
 from .font_assets import Asset
 from .semantics import Analysis, analyse
 
 
 # Bump on incompatible parser, semantics, sampling, trace or authority changes.
-SCHEMA = "publication-v2"
+SCHEMA = "publication-v3"
 RGB_VERSION = "rgb24-gray-ms-v1"
 
 
@@ -51,6 +52,7 @@ class Evidence:
     assets: tuple[Asset, ...]
     controlled: controlled.ControlledRender | None
     schema: str = SCHEMA
+    repeat: fallback.Repeat | None = None
 
 
 @dataclass(frozen=True)
@@ -90,6 +92,7 @@ class Assessment:
     host_provider: str | None
     authority: fonts.State | None
     rendering_inputs: tuple[RenderingInput, ...] = ()
+    fallbacks: tuple[fallback.Finding, ...] = ()
 
 
 def _digest(data):
@@ -114,7 +117,7 @@ def capture_receipt(evidence: Evidence) -> Receipt:
     semantic = _fingerprint((evidence.analysis, evidence.peers))
     plan = _fingerprint(evidence.plan)
     bundle = _fingerprint((evidence.schema, evidence.scope, semantic, plan, t,
-                           evidence.host, evidence.assets, evidence.controlled))
+                           evidence.host, evidence.assets, evidence.controlled, evidence.repeat))
     return Receipt(evidence.schema, t.source_digest, t.candidate_digest, semantic, plan, bundle)
 
 
@@ -252,7 +255,7 @@ def _rendering_input(request, match, evidence):
     return finding("Distinct attachment UIDs resolve to the same verified rendering input", True)
 
 
-def _policy_checks(result, authority, matches, groups):
+def _policy_checks(result, authority, matches, groups, findings):
     for group in groups:
         if group.equivalent:
             yield Check("render_input_equivalent", group.detail, Verdict.READY)
@@ -262,8 +265,9 @@ def _policy_checks(result, authority, matches, groups):
         yield Check("unknown_font_authority", "Static font authority remains unknown", Verdict.REVIEW)
     if not result.associated:
         yield Check("unverified_track_provenance", "No verified episode-local track", Verdict.REVIEW)
-    if any(c.fallback for batch in result.original for c in batch.choices):
-        yield Check("controlled_fallback", "Controlled selection used substitution", Verdict.REVIEW)
+    for item in findings:
+        code = "controlled_fallback_equivalent" if item.equivalent else "controlled_fallback"
+        yield Check(code, item.reason, Verdict.READY if item.equivalent else Verdict.REVIEW)
     diagnostics = tuple(msg.lower() for batch in result.original for _, msg in batch.diagnostics)
     if any("glyph" in msg for msg in diagnostics):
         yield Check("missing_glyph", "Controlled renderer reported missing glyphs", Verdict.REVIEW)
@@ -309,6 +313,7 @@ def evaluate_publication_readiness(source: bytes, candidate: bytes, scope: Scope
     checks = []
     provider = authority = None
     groups = ()
+    findings = ()
     src = _digest(source) if type(source) is bytes else ""
     dst = _digest(candidate) if type(candidate) is bytes else ""
 
@@ -376,16 +381,22 @@ def evaluate_publication_readiness(source: bytes, candidate: bytes, scope: Scope
         _require(capture_receipt(evidence) == receipt, "receipt", "Validation evidence changed",
                  Verdict.STALE_EVIDENCE)
         passed("freshness", "Evidence matches the independently retained receipt")
-        checks.append(decision)
         groups = tuple(_rendering_input(request, match, evidence) for request, match in matches
                        if match.state is fonts.State.AMBIGUOUS)
         _require(authority is not fonts.State.AMBIGUOUS or groups,
                  "ambiguity", "Missing ambiguity evidence")
-        checks.extend(_policy_checks(result, authority, matches, groups))
+        findings = fallback.assess(result, evidence.repeat, evidence.assets, matches)
+        # Keep the original F3 verdict in the record. Only the gate's
+        # interpretation of fully evidenced missing-family substitutions changes.
+        if (result.verdict is controlled.Verdict.CONTROLLED_EQUIVALENT_WITH_FALLBACK
+                and findings and all(item.equivalent for item in findings)):
+            decision = replace(decision, state=Verdict.READY)
+        checks.append(decision)
+        checks.extend(_policy_checks(result, authority, matches, groups, findings))
     except _Rejected as exc:
         checks.append(exc.check)
     except (ValueError, KeyError, TypeError, AttributeError, IndexError, OverflowError) as exc:
         checks.append(Check("invalid", f"Malformed or inconsistent evidence: {exc}", Verdict.BLOCKED))
     # A successful group never clears an earlier review or failed prerequisite.
     verdict = next((c.state for c in reversed(checks) if c.state is not Verdict.READY), Verdict.READY)
-    return Assessment(verdict, tuple(checks), src, dst, receipt, provider, authority, groups)
+    return Assessment(verdict, tuple(checks), src, dst, receipt, provider, authority, groups, findings)

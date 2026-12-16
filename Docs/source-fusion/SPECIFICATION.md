@@ -411,9 +411,10 @@ An actor replacing both evidence and receipt could forge a claim. Before
 crossing trust boundaries require an authenticated receipt or fresh trusted
 validation. Never issue a replacement receipt just to accept changed evidence.
 
-Phase 3E-R1 changes how the same observations can affect readiness.
-A `publication-v1` receipt is STALE_EVIDENCE. Require a fresh trusted
-assessment under `publication-v2` with the current planner and transform versions and
+R2 binds the repeat observation and its invocation references to the receipt.
+Both `publication-v1` and `publication-v2` receipts are STALE_EVIDENCE.
+Require a fresh trusted assessment under `publication-v3` with the current
+planner and transform versions and
 `rgb24-gray-ms-v1`. Bump the gate schema for incompatible changes to parsing,
 semantic inference, planning, transformation, sampling, font resolution,
 trace interpretation or the fingerprint format. Reject obsolete receipts.
@@ -452,9 +453,9 @@ completed checks, reason codes, explanation, digests and the supplied receipt.
    Recheck the F3 decision. F2 synthesis diagnostics supply context only.
    Recompute F1 for the pack, retaining ambiguity across distinct attachment
    UIDs even when they share bytes. A static conflict blocks evaluation.
-5. Require a matching receipt. READY requires CONTROLLED_EQUIVALENT with
+5. Require a matching receipt. READY requires CONTROLLED_EQUIVALENT or the narrow R2 exception, with
    verified association and no remaining review reason. REVIEW
-   covers controlled fallback (including missing glyphs), pack-only
+   covers unresolved controlled fallback (including missing glyphs), pack-only
    PROVENANCE_UNVERIFIED or unresolved rendering inputs. No global authored-font
    EQUIVALENT verdict is required. BLOCKED covers missing mandatory proof,
    invalid structure, inconsistent evidence, mismatches and contamination.
@@ -496,6 +497,36 @@ retain REVIEW. Missing static weight matches remain distinct from an unknown
 document or request. No nearest-weight inference is added. A successful
 group cannot clear a prior review, stale receipt or blocked prerequisite.
 Historical authored-font equivalence stays UNVERIFIED. The writer is blocked.
+
+### Phase 3E-R2 — controlled missing-family substitution
+
+R2 evaluates sampled transformation preservation only. Keep the original F3
+verdict. For CONTROLLED_EQUIVALENT_WITH_FALLBACK, every substitution must
+pass the following checks after the normal scope, provenance, provider,
+trace, pixel, alias and freshness checks.
+
+- Match the exact family, weight and slant to an F1 MISSING request.
+  The family must be required and unavailable in the controlled report
+  and absent from the pinned pack's family, full and PostScript names.
+- Require the same ordered selections on both sides, consistent with the
+  renderer summary. Each substituted request must select one verified
+  recovered binary, SHA-256, face index, metadata and PostScript name with
+  the same substitution flag. Reject host selections and renderer diagnostics.
+- The trusted collector must independently run F3 twice in fresh isolated
+  environments. Retain distinct invocation references and require identical
+  complete observations including selections and pixel hashes. The receipt
+  binds that evidence but cannot prove that a collector actually ran twice.
+  Without a qualifying repeat, the substitution retains REVIEW.
+
+Record both selections, repeat agreement, decision and explanation per
+substitution. `controlled_fallback_equivalent` clears only that request's
+`controlled_fallback` reason. Nearest or named weight choices and synthetic
+styling are separate. Missing glyphs and glyph fallback remain unresolved.
+R1 duplicate checks and F1 states are unchanged. Keep `unknown_font_authority`
+as an independent REVIEW because a repeat demonstrates reproducibility
+within the supplied pack and cannot establish unknown static authority.
+Missing authored identities stay unresolved even for READY documents.
+Historical authored-font equivalence remains UNVERIFIED. ASS writer BLOCKED.
 
 ### Future filesystem contract — design only
 
