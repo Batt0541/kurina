@@ -2,6 +2,8 @@
 from collections import Counter
 from dataclasses import replace
 from itertools import groupby
+from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import unittest
@@ -15,16 +17,16 @@ from kurina.source_fusion.fallback import Repeat
 from kurina.source_fusion.font_assets import inventory
 from kurina.source_fusion.font_authority import State
 from kurina.source_fusion.publication import (
-    Evidence, Scope, Verdict, capture_receipt, evaluate_publication_readiness,
+    Evidence, InventoryProof, Scope, Verdict, capture_receipt, evaluate_publication_readiness,
 )
 from kurina.source_fusion.semantics import analyse
 
 if __package__:
     from .acceptance_controlled_render import ROOT, FOCUS, corpus_paths, snapshot
-    from .container_evidence import evidence, association
+    from .container_evidence import evidence, association, _checksums
 else:
     from acceptance_controlled_render import ROOT, FOCUS, corpus_paths, snapshot
-    from container_evidence import evidence, association
+    from container_evidence import evidence, association, _checksums
 
 
 class PublicationAcceptance(unittest.TestCase):
@@ -32,6 +34,7 @@ class PublicationAcceptance(unittest.TestCase):
         base = Path(os.environ.get("KURINA_FONT_ROOT", ROOT.parent / "Font_Authority"))
         counts = Counter()
         repeated = Counter()
+        qualified = Counter()
         pairs = aliases = 0
         self.addCleanup(lambda before=snapshot(ROOT): self.assertTrue(before == snapshot(ROOT)))
         for folder, group in groupby(corpus_paths(ROOT), key=lambda path: path.parent):
@@ -43,6 +46,15 @@ class PublicationAcceptance(unittest.TestCase):
             self.assertEqual(len(assets), 166)
             revision = ROOT / "Bleach 01/French Full.ass"
             proofs = evidence(bundle, assets, [p for p in paths if p != revision])
+            # evidence() verified the complete identification against the
+            # extraction, checksums and associated tracks. Retain the listing
+            # independently of which fonts the renderer actually selected.
+            info = (bundle / "mkvmerge-identification.json").read_bytes()
+            checksums = bundle / "attachments.sha256"
+            hashes = dict(_checksums(checksums))
+            entries = tuple((str(a["id"]), str(a["properties"]["uid"]), a["file_name"],
+                             a["size"], hashes[f"{a['id']:03d}_{a['file_name']}"])
+                            for a in json.loads(info)["attachments"])
             tracks = tuple(parse_ass(p.read_text(encoding="utf-8-sig"), source=p.stem,
                                      language=p.stem.split()[0]) for p in paths)
             for path, analysis in zip(paths, analyse(*tracks).tracks):
@@ -133,9 +145,29 @@ class PublicationAcceptance(unittest.TestCase):
                     self.assertEqual(reasons, set(reviews))
                 promoted = path.stem == "French Full" and path != revision
                 self.assertIs(r2.verdict, Verdict.READY if promoted else decision.verdict)
+                proof = InventoryProof(scope, sha256(info).hexdigest(),
+                                       sha256(checksums.read_bytes()).hexdigest(), entries)
+                complete = replace(rerun, inventory=proof)
+                r3 = evaluate_publication_readiness(data, candidate.candidate, scope, complete,
+                                                    capture_receipt(complete))
+                qualified[r3.verdict] += 1
+                print("R3", folder.name, path.stem, r3.authority, r3.verdict.value,
+                      [c.code for c in r3.checks if c.state is not Verdict.READY], flush=True)
+                self.assertIs(r3.authority, r2.authority)
+                self.assertEqual(r3.fallbacks, r2.fallbacks)
+                self.assertEqual(r3.rendering_inputs, r2.rendering_inputs)
+                forced = path.stem == "French Forced"
+                self.assertEqual("unknown_authority_confirmed_absence" in
+                                 {c.code for c in r3.checks}, forced)
+                self.assertIs(r3.verdict, Verdict.READY if forced else r2.verdict)
+                if forced:
+                    self.assertIs(r3.authority, State.UNKNOWN)
+                    self.assertEqual({(x.original.weight, x.original.slant) for x in r3.fallbacks},
+                                     {(700, 0), (700, 100)})
                 pairs += len(host.samples)
                 aliases += len(host.covered_aliases)
-        print("TOTAL", counts, repeated)
+        print("TOTAL", counts, repeated, qualified)
+        self.assertEqual(qualified, {Verdict.REVIEW: 3, Verdict.READY: 8})
         self.assertEqual(repeated, {Verdict.REVIEW: 5, Verdict.READY: 6})
         self.assertEqual(counts, {Verdict.REVIEW: 7, Verdict.READY: 4})
         self.assertEqual((pairs, aliases), (1056, 102))

@@ -360,19 +360,19 @@ missing glyphs, unknown authority, v1 receipt rejection and read-only replay.
 The private harness above compares the duplicate bytes inside each relevant
 pack and checks the new verdicts independently of the checkpoint baseline.
 
-| Episode | Track | Aliases | F1 within recovered pack | F3 | 3E | 3E-R1 | 3E-R2 |
-|---|---|---:|---|---|---|---| --- |
-| 01 | English Forced | 11 | AMBIGUOUS | Fallback, unresolved glyph | REVIEW | REVIEW | REVIEW |
-| 01 | English Full | 15 | AMBIGUOUS | Fallback, unresolved glyph | REVIEW | REVIEW | REVIEW |
-| 01 | French Full | 15 | PARTIAL | Provenance unverified | REVIEW | REVIEW | REVIEW |
-| 12 | English Forced | 7 | AMBIGUOUS | Controlled equivalent | REVIEW | READY | READY |
-| 12 | English Full | 10 | AMBIGUOUS | Controlled equivalent | REVIEW | READY | READY |
-| 12 | French Forced | 2 | UNKNOWN | Fallback | REVIEW | REVIEW | REVIEW |
-| 12 | French Full | 10 | AMBIGUOUS | Fallback | REVIEW | REVIEW | READY |
-| 13 | English Forced | 7 | AMBIGUOUS | Controlled equivalent | REVIEW | READY | READY |
-| 13 | English Full | 10 | AMBIGUOUS | Controlled equivalent | REVIEW | READY | READY |
-| 13 | French Forced | 2 | UNKNOWN | Fallback | REVIEW | REVIEW | REVIEW |
-| 13 | French Full | 13 | AMBIGUOUS | Fallback | REVIEW | REVIEW | READY |
+| Episode | Track | Aliases | F1 within recovered pack | F3 | 3E | 3E-R1 | 3E-R2 | 3E-R3 |
+|---|---|---:|---|---|---|---| --- | --- |
+| 01 | English Forced | 11 | AMBIGUOUS | Fallback, unresolved glyph | REVIEW | REVIEW | REVIEW | REVIEW |
+| 01 | English Full | 15 | AMBIGUOUS | Fallback, unresolved glyph | REVIEW | REVIEW | REVIEW | REVIEW |
+| 01 | French Full | 15 | PARTIAL | Provenance unverified | REVIEW | REVIEW | REVIEW | REVIEW |
+| 12 | English Forced | 7 | AMBIGUOUS | Controlled equivalent | REVIEW | READY | READY | READY |
+| 12 | English Full | 10 | AMBIGUOUS | Controlled equivalent | REVIEW | READY | READY | READY |
+| 12 | French Forced | 2 | UNKNOWN | Fallback | REVIEW | REVIEW | REVIEW | READY |
+| 12 | French Full | 10 | AMBIGUOUS | Fallback | REVIEW | REVIEW | READY | READY |
+| 13 | English Forced | 7 | AMBIGUOUS | Controlled equivalent | REVIEW | READY | READY | READY |
+| 13 | English Full | 10 | AMBIGUOUS | Controlled equivalent | REVIEW | READY | READY | READY |
+| 13 | French Forced | 2 | UNKNOWN | Fallback | REVIEW | REVIEW | REVIEW | READY |
+| 13 | French Full | 13 | AMBIGUOUS | Fallback | REVIEW | REVIEW | READY | READY |
 
 Each document requires 96 exact pairs in each environment, full alias
 coverage, matching controlled traces and a current receipt. The four clean
@@ -390,7 +390,7 @@ BLOCKED, STALE_EVIDENCE and UNSUPPORTED in this corpus. No ASS writer is enabled
 
 ### Phase 3E-R2 — controlled fallback
 
-Run `acceptance_publication.py` with fresh v3 receipts before and after
+Run `acceptance_publication.py` with fresh current receipts and no R3 listing before and after
 adding an independent isolated F3 repeat. Without the repeat the R1
 baseline holds. Both fontconfig runs agree across all 11 documents,
 1,056 exact pairs and 102 aliases per run. R2 yields six READY, five
@@ -409,3 +409,23 @@ duplicates, independent review reasons, host contamination, inconsistent
 requests, traces, asset pins, scopes, pixels, coverage, repeat changes,
 obsolete receipts and read-only replay. F1 and F3 remain unchanged.
 Historical authored-font equivalence remains UNVERIFIED. ASS writer BLOCKED.
+
+### Phase 3E-R3 — confirmed absence
+
+`acceptance_publication.py` compares the same validation evidence at
+three levels using fresh v4 receipts. The R1 and R2 controls retain four
+and six READY respectively. Adding the complete identification and
+checksum listing for each 166-attachment pack yields eight READY and
+three REVIEW. All other verdict counts are zero.
+
+Only French Forced in episodes 12 and 13 changes. F1 remains UNKNOWN.
+Both Helvetica 700 requests (upright and italic) are MISSING. Helvetica
+Neue is a distinct family. The controlled XP Ziba substitutions cover both
+variants without changing either request. Episode 01 retains all prior
+review reasons, including the French Full track association gap.
+
+`test_unknown_authority.py` checks missing or incomplete listings, scope,
+metadata and alias conflicts, request and renderer changes, independent
+review reasons, stale v3 receipts and read-only replay. This evidence
+covers sampled transformation preservation only. Historical authored-font
+equivalence remains UNVERIFIED. ASS writer BLOCKED.

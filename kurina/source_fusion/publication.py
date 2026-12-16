@@ -19,7 +19,7 @@ from .semantics import Analysis, analyse
 
 
 # Bump on incompatible parser, semantics, sampling, trace or authority changes.
-SCHEMA = "publication-v3"
+SCHEMA = "publication-v4"
 RGB_VERSION = "rgb24-gray-ms-v1"
 
 
@@ -42,6 +42,16 @@ class Scope:
 
 
 @dataclass(frozen=True)
+class InventoryProof:
+    """Trusted collector's full container listing, independent of the renderer subset."""
+    scope: Scope
+    identification_digest: str
+    checksums_digest: str
+    # Attachment ID, UID, original name, byte length, checksum.
+    entries: tuple[tuple[str, str, str, int, str], ...]
+
+
+@dataclass(frozen=True)
 class Evidence:
     scope: Scope
     analysis: Analysis
@@ -53,6 +63,7 @@ class Evidence:
     controlled: controlled.ControlledRender | None
     schema: str = SCHEMA
     repeat: fallback.Repeat | None = None
+    inventory: InventoryProof | None = None
 
 
 @dataclass(frozen=True)
@@ -117,7 +128,8 @@ def capture_receipt(evidence: Evidence) -> Receipt:
     semantic = _fingerprint((evidence.analysis, evidence.peers))
     plan = _fingerprint(evidence.plan)
     bundle = _fingerprint((evidence.schema, evidence.scope, semantic, plan, t,
-                           evidence.host, evidence.assets, evidence.controlled, evidence.repeat))
+                           evidence.host, evidence.assets, evidence.controlled, evidence.repeat,
+                           evidence.inventory))
     return Receipt(evidence.schema, t.source_digest, t.candidate_digest, semantic, plan, bundle)
 
 
@@ -255,13 +267,58 @@ def _rendering_input(request, match, evidence):
     return finding("Distinct attachment UIDs resolve to the same verified rendering input", True)
 
 
-def _policy_checks(result, authority, matches, groups, findings):
+def _confirmed_absence(evidence, matches, findings, candidate):
+    """Only document-level UNKNOWN made entirely of explicit MISSING requests."""
+    proof = evidence.inventory
+    if not (isinstance(proof, InventoryProof) and proof.scope == evidence.scope
+            and evidence.controlled.associated and _sha(proof.identification_digest)
+            and _sha(proof.checksums_digest) and matches and findings
+            and all(item.equivalent for item in findings)):
+        return False
+    if any(m.state is not fonts.State.MISSING or m.candidates or r.vertical
+           for r, m in matches):
+        return False
+    requested = {(r.authored, r.weight, r.italic) for r, _ in matches}
+    preserved = {(r.authored, r.weight, r.italic) for r in fonts.requests(candidate)}
+    observed = {(s.family, s.weight, s.slant == 100) for s in (f.original for f in findings)}
+    if requested != preserved or requested != observed:
+        return False
+
+    # _authority already verifies the one-to-one pin/asset/track association.
+    assets = {a.path: a for a in evidence.assets}
+    recovered = tuple((p.attachment_id, p.uid, p.filename, assets[p.path].length,
+                       p.recovered_digest) for p in evidence.controlled.provenance)
+    if (not proof.entries or sorted(proof.entries) != sorted(recovered)
+            or any(not name.strip() or size <= 0 for _, _, name, size, _ in recovered)):
+        return False
+    # Reject incomplete naming metadata and plausible aliases even if the
+    # exact F1 name/weight matcher returned no candidates.
+    def key(name):
+        return "".join(c for c in name.casefold() if c.isalnum())
+
+    names = {key(r.authored) for r, _ in matches}
+    if "" in names:
+        return False
+    for asset in assets.values():
+        for face in asset.faces:
+            if not (face.families and face.full_names and face.postscript):
+                return False
+            for alias in face.families + face.full_names + face.postscript:
+                if not alias.strip() or key(alias) in names:
+                    return False
+    return True
+
+
+def _policy_checks(result, authority, matches, groups, findings, confirmed):
     for group in groups:
         if group.equivalent:
             yield Check("render_input_equivalent", group.detail, Verdict.READY)
         else:
             yield Check("ambiguous_authority", group.detail, Verdict.REVIEW)
-    if authority is fonts.State.UNKNOWN or any(m.state is fonts.State.UNKNOWN for _, m in matches):
+    if confirmed:
+        yield Check("unknown_authority_confirmed_absence",
+                    "All missing requests preserved under verified controlled fallback", Verdict.READY)
+    elif authority is fonts.State.UNKNOWN or any(m.state is fonts.State.UNKNOWN for _, m in matches):
         yield Check("unknown_font_authority", "Static font authority remains unknown", Verdict.REVIEW)
     if not result.associated:
         yield Check("unverified_track_provenance", "No verified episode-local track", Verdict.REVIEW)
@@ -392,7 +449,9 @@ def evaluate_publication_readiness(source: bytes, candidate: bytes, scope: Scope
                 and findings and all(item.equivalent for item in findings)):
             decision = replace(decision, state=Verdict.READY)
         checks.append(decision)
-        checks.extend(_policy_checks(result, authority, matches, groups, findings))
+        confirmed = (authority is fonts.State.UNKNOWN and decision.state is Verdict.READY
+                     and _confirmed_absence(evidence, matches, findings, parsed))
+        checks.extend(_policy_checks(result, authority, matches, groups, findings, confirmed))
     except _Rejected as exc:
         checks.append(exc.check)
     except (ValueError, KeyError, TypeError, AttributeError, IndexError, OverflowError) as exc:

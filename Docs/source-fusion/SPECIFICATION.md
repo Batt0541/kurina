@@ -412,8 +412,9 @@ crossing trust boundaries require an authenticated receipt or fresh trusted
 validation. Never issue a replacement receipt just to accept changed evidence.
 
 R2 binds the repeat observation and its invocation references to the receipt.
-Both `publication-v1` and `publication-v2` receipts are STALE_EVIDENCE.
-Require a fresh trusted assessment under `publication-v3` with the current
+R3 also binds the independent container listing and manifest digests.
+Receipts from `publication-v1` through `publication-v3` are STALE_EVIDENCE.
+Require a fresh trusted assessment under `publication-v4` with the current
 planner and transform versions and
 `rgb24-gray-ms-v1`. Bump the gate schema for incompatible changes to parsing,
 semantic inference, planning, transformation, sampling, font resolution,
@@ -522,11 +523,43 @@ Record both selections, repeat agreement, decision and explanation per
 substitution. `controlled_fallback_equivalent` clears only that request's
 `controlled_fallback` reason. Nearest or named weight choices and synthetic
 styling are separate. Missing glyphs and glyph fallback remain unresolved.
-R1 duplicate checks and F1 states are unchanged. Keep `unknown_font_authority`
+R1 duplicate checks and F1 states are unchanged. R2 alone retains `unknown_font_authority`
 as an independent REVIEW because a repeat demonstrates reproducibility
 within the supplied pack and cannot establish unknown static authority.
 Missing authored identities stay unresolved even for READY documents.
 Historical authored-font equivalence remains UNVERIFIED. ASS writer BLOCKED.
+
+### Phase 3E-R3 — confirmed absence under UNKNOWN document authority
+
+Strict authority remains necessary to claim an authored environment. The
+readiness gate evaluates only whether this exact transformation preserves
+sampled rendering in the verified recovered environment. F1 UNKNOWN covers
+both missing information and a fully inspected pack with no matches.
+Only the latter can qualify. No F1 state or R1/R2 decision changes.
+
+- Require a trusted, independently collected `InventoryProof` scoped to
+  the episode, container, associated track, extraction and source. Verify
+  the entire container identification against the attachment checksum list
+  and recovered bytes at collection. Retain both manifest digests. Replay
+  must match every ID, UID, name, byte length and digest to the pinned
+  pack. A selected-font subset cannot establish completeness. The receipt
+  protects the collected evidence against change and relies on the collector
+  for the authenticity and completeness of the original manifests.
+  R3 used the supplied extraction bundles and did not re-examine the original MKVs.
+- Require a nonempty set of exclusively MISSING F1 requests without
+  candidates. Any request-level UNKNOWN remains unresolved. Require usable
+  family, full and PostScript names throughout the pack. Reject potential
+  aliases even after ignoring case, punctuation and spacing. Exclude
+  vertical requests. An absent weight of a present family cannot qualify.
+- Require exact transformation replay and identical authored family, weight
+  and slant variants in source and candidate. Every variant needs an
+  equivalent R2 substitution with all isolation, repeat, trace, pixel,
+  coverage and glyph checks intact.
+
+Record `unknown_authority_confirmed_absence` only for this exception.
+Otherwise retain `unknown_font_authority` or the stricter prerequisite
+failure. Independent review reasons still apply. Historical authored-font
+equivalence remains UNVERIFIED. ASS writer BLOCKED.
 
 ### Future filesystem contract — design only
 
