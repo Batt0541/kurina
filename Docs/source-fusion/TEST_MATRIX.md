@@ -429,3 +429,27 @@ metadata and alias conflicts, request and renderer changes, independent
 review reasons, stale v3 receipts and read-only replay. This evidence
 covers sampled transformation preservation only. Historical authored-font
 equivalence remains UNVERIFIED. ASS writer BLOCKED.
+
+### Phase 3E-R4 — Bleach 01 English
+
+Run private `acceptance_glyphs.py` with the same font root as F3, alongside
+`acceptance_publication.py`. The R3 column above remains the R4 result.
+No diagnostic subset contributes to a readiness receipt.
+
+- Complete pack probes select Candara Light and Light Italic for weight 400.
+  Omitting those two faces in private diagnostic runs selects regular and
+  italic Candara and changes the pixels in both probes.
+- All 41 Sign events per document contain one U+2B1B as their only visible
+  character from 239260 to 241920 ms (exclusive end). Forced lines 162–202
+  map to 173–213. Full lines 191–231 map to 206–246. Tin Doghouse is absent.
+  XP Ziba face 0 lacks the character. The subsequent glyph search fails.
+- Isolate each layer in memory at 239261, 240590 and 241919 ms, plus 239925
+  and 241255 ms for Forced. Both runs give 328 exact source/candidate pairs
+  per run with matching traces. The layers produce visible pixels identical
+  to an unsupported U+10FFFD control. The final glyph index remains unknown.
+- Synthetic `test_glyph_review.py` covers distinct and unstable choices,
+  inventory gaps, missing glyphs alone or alongside ambiguity, asymmetric
+  traces, selection and pixel changes, and host-only evidence.
+
+F1 remains AMBIGUOUS for these tracks. Historical authored appearance is
+UNVERIFIED. ASS writer BLOCKED.

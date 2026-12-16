@@ -164,6 +164,21 @@ class PublicationAcceptance(unittest.TestCase):
                     self.assertIs(r3.authority, State.UNKNOWN)
                     self.assertEqual({(x.original.weight, x.original.slant) for x in r3.fallbacks},
                                      {(700, 0), (700, 100)})
+                if folder.name == "Bleach 01" and path.stem.startswith("English"):
+                    self.assertIs(r3.verdict, Verdict.REVIEW)
+                    self.assertIs(r3.authority, State.AMBIGUOUS)
+                    self.assertTrue({"ambiguous_authority", "controlled_fallback",
+                                     "missing_glyph", "glyph_fallback"} <= reasons)
+                    self.assertEqual({(g.request.weight, g.request.italic) for g in groups
+                                      if g.request.authored == "Candara" and not g.equivalent},
+                                     {(400, False), (400, True)})
+                    self.assertTrue(all(x.deterministic and not x.equivalent for x in r3.fallbacks))
+                    selections = {(s.family, s.weight, s.slant, s.reported_name, s.index)
+                                  for batch in result.original for c in batch.choices
+                                  for s in (c.selected,) if s.family in ("Candara", "Tin Doghouse")}
+                    times = [p.ms for p in result.comparison.points if 239260 <= p.ms < 241920]
+                    issues = {msg for b in result.original for _, msg in b.diagnostics}
+                    print("R4", path.stem, sorted(selections), times, sorted(issues), flush=True)
                 pairs += len(host.samples)
                 aliases += len(host.covered_aliases)
         print("TOTAL", counts, repeated, qualified)

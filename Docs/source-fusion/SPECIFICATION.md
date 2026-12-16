@@ -561,6 +561,28 @@ Otherwise retain `unknown_font_authority` or the stricter prerequisite
 failure. Independent review reasons still apply. Historical authored-font
 equivalence remains UNVERIFIED. ASS writer BLOCKED.
 
+### Phase 3E-R4 — renderer and glyph diagnostics
+
+R4 grants no deterministic-selection or missing-glyph exception. Repeating
+a choice among different binaries shows stability in one pack. It cannot
+establish R1 byte identity. A missing-family substitution with glyph
+diagnostics fails R2. R3 cannot clear AMBIGUOUS authority.
+
+Separate a glyph supplied by the requested face from one supplied by a
+second face. A failed search establishes neither. Check isolated pixels
+for invisible output or a visible placeholder. A diagnostic alone does
+not establish which occurred. A warning shared by both renders can coexist
+with exact sampled pixels. A failed search can generate both
+`missing_glyph` and `glyph_fallback` for one event. Preserve both codes
+without counting them as independent visual discrepancies.
+
+The gate retains REVIEW for unresolved glyphs. A visible result matching a
+second unsupported character supports preserved placeholder behaviour
+but does not prove a specific terminal glyph ID or intended appearance.
+Event probes are private diagnostics outside the receipt. No new verdict
+interpretation applies. Keep `publication-v4`, F1 and R1–R3 unchanged.
+Historical authored appearance remains UNVERIFIED. ASS writer BLOCKED.
+
 ### Future filesystem contract — design only
 
 Re-read and recheck the source, evidence, candidate and destination immediately
