@@ -24,6 +24,7 @@ distinguishes prototype evidence from production readiness.
 | Phase 3D-F2 renderer diagnostics | EXPERIMENTAL. Isolated synthetic probes only. Historical rendering remains UNVERIFIED. |
 | Phase 3D-F3 recovered fonts | EXPERIMENTAL sampled transformation. Four controlled matches without observed fallback, six with fallback, one related revision. Authored rendering remains UNVERIFIED. Publication remains blocked. |
 | Phase 3E readiness | EXPERIMENTAL, read-only gate for one exact candidate. Authored-font equivalence remains UNVERIFIED. No ASS writer, CLI or remux integration. |
+| Phase 3E-R1 rendering-input identity | EXPERIMENTAL, read-only. Four candidates READY for the sampled transformation claim, seven REVIEW. Duplicate attachment UIDs remain provenance-distinct and F1 remains unchanged. Historical authored-font equivalence is UNVERIFIED. ASS writer BLOCKED. |
 | Fusion write path | NOT VALIDATED |
 
 See the [test matrix](TEST_MATRIX.md) for the provenance and limits of each result.

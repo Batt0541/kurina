@@ -12,6 +12,7 @@ from kurina.source_fusion.ass_document import parse_document
 from kurina.source_fusion.canonical_plan import plan_document
 from kurina.source_fusion.canonical_transform import transform
 from kurina.source_fusion.font_assets import inventory
+from kurina.source_fusion.font_authority import State
 from kurina.source_fusion.publication import (
     Evidence, Scope, Verdict, capture_receipt, evaluate_publication_readiness,
 )
@@ -65,15 +66,40 @@ class PublicationAcceptance(unittest.TestCase):
                 receipt = capture_receipt(bundle_data)
                 decision = evaluate_publication_readiness(path.read_bytes(), candidate.candidate,
                                                           scope, bundle_data, receipt)
-                print("GATE", folder.name, path.stem, decision.source_digest[:10],
-                      decision.candidate_digest[:10], len(plan.aliases), len(host.samples),
-                      len(host.mismatches), result.verdict.value, decision.authority,
-                      decision.verdict.value, decision.checks[-1].detail, flush=True)
+                groups = decision.rendering_inputs
+                reviews = [c.code for c in decision.checks if c.state is Verdict.REVIEW]
+                print("R1", folder.name, path.stem, decision.authority, result.verdict.value,
+                      [(g.request.authored, [(d[:12], i) for d, i in g.faces], g.equivalent)
+                       for g in groups], reviews, decision.verdict.value, flush=True)
                 counts[decision.verdict] += 1
+                target = folder.name in ("Bleach 12", "Bleach 13") and path.stem.startswith("English")
+                if target:
+                    self.assertIs(decision.authority, State.AMBIGUOUS)
+                    self.assertIs(result.verdict, controlled_render.Verdict.CONTROLLED_EQUIVALENT)
+                    self.assertEqual(len(groups), 1)
+                    self.assertEqual(reviews, [])
                 if path == revision:
                     self.assertFalse(result.associated)
-                    self.assertEqual(decision.verdict, Verdict.REVIEW)
-                self.assertEqual(decision.verdict, Verdict.REVIEW, decision.checks)
+                    self.assertIn("unverified_track_provenance", reviews)
+                    self.assertFalse(groups)
+                if folder.name == "Bleach 01" and path.stem.startswith("English"):
+                    self.assertIn("missing_glyph", reviews)
+                    self.assertIn("ambiguous_authority", reviews)
+                    self.assertTrue(any(g.request.authored == "Candara" and not g.equivalent
+                                        for g in groups))
+                if result.verdict is controlled_render.Verdict.CONTROLLED_EQUIVALENT_WITH_FALLBACK:
+                    self.assertIn("controlled_fallback", reviews)
+                if path.stem == "French Forced":
+                    self.assertIn("unknown_font_authority", reviews)
+                if path != revision and path.stem != "French Forced":
+                    group, = (g for g in groups if g.request.authored == "olivier")
+                    self.assertTrue(group.equivalent, group.detail)
+                    self.assertEqual(len({p.uid for p in group.attachments}), 2)
+                    left, right = (root / p.path for p in group.attachments)
+                    self.assertTrue(left.read_bytes() == right.read_bytes())
+                    self.assertEqual(group.faces, ((group.attachments[0].recovered_digest, 0),))
+                self.assertEqual(decision.verdict, Verdict.READY if target else Verdict.REVIEW,
+                                 decision.checks)
                 self.assertIn("freshness", {check.code for check in decision.checks})
                 self.assertEqual(len(host.samples), 96)
                 self.assertEqual(len(result.comparison.samples), 96)
@@ -81,5 +107,5 @@ class PublicationAcceptance(unittest.TestCase):
                 pairs += len(host.samples)
                 aliases += len(host.covered_aliases)
         print("TOTAL", counts)
-        self.assertEqual(counts, {Verdict.REVIEW: 11})
+        self.assertEqual(counts, {Verdict.REVIEW: 7, Verdict.READY: 4})
         self.assertEqual((pairs, aliases), (1056, 102))

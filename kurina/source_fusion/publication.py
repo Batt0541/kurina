@@ -18,7 +18,7 @@ from .semantics import Analysis, analyse
 
 
 # Bump on incompatible parser, semantics, sampling, trace or authority changes.
-SCHEMA = "publication-v1"
+SCHEMA = "publication-v2"
 RGB_VERSION = "rgb24-gray-ms-v1"
 
 
@@ -71,6 +71,16 @@ class Check:
 
 
 @dataclass(frozen=True)
+class RenderingInput:
+    """One ambiguous request within the receipt's verified episode pack."""
+    request: fonts.Request
+    attachments: tuple[fonts.Provenance, ...]
+    faces: tuple[tuple[str, int], ...]
+    equivalent: bool
+    detail: str
+
+
+@dataclass(frozen=True)
 class Assessment:
     verdict: Verdict
     checks: tuple[Check, ...]
@@ -79,6 +89,7 @@ class Assessment:
     receipt: Receipt | None
     host_provider: str | None
     authority: fonts.State | None
+    rendering_inputs: tuple[RenderingInput, ...] = ()
 
 
 def _digest(data):
@@ -205,7 +216,59 @@ def _authority(doc, evidence):
             if sum(p.recovered_digest == match.candidates[0].digest for p in pins) > 1:
                 match = fonts.Match(fonts.State.AMBIGUOUS, match.candidates)
         matches.append(match)
-    return fonts.document_state(tuple(matches))
+    return fonts.document_state(tuple(matches)), tuple(zip(variants.values(), matches))
+
+
+def _rendering_input(request, match, evidence):
+    """Called only after validating the pins, both render reports, traces and receipt."""
+    result = evidence.controlled
+    keys = tuple((c.digest, c.face.index) for c in match.candidates)
+    digests = {key[0] for key in keys}
+    pins = tuple(p for p in result.provenance if p.recovered_digest in digests)
+    copies = tuple(a for a in evidence.assets if a.digest in digests)
+
+    def finding(detail, equivalent=False):
+        return RenderingInput(request, pins, keys, equivalent, detail)
+
+    if not result.associated or len(keys) != 1 or len(copies) < 2:
+        return finding("No single episode-linked binary and face across all candidates")
+    first = copies[0]
+    face = match.candidates[0].face
+    # F1 deduplicates by digest/index. Revisit every asset, including any
+    # duplicate excluded by F1 because its parsed metadata disagreed.
+    if (first.length <= 0 or any((a.length, a.faces) != (first.length, first.faces)
+                                 for a in copies)
+            or tuple(f.index for f in first.faces) != tuple(range(len(first.faces)))
+            or not face.unicode_ranges or not face.glyph_count or face.axes):
+        return finding("Incomplete or conflicting face metadata or glyph coverage")
+    selections = [c for batch in result.original for c in batch.choices
+                  if c.selected.family.casefold() == request.effective.casefold()
+                  and c.selected.weight == request.weight
+                  and c.selected.slant == (100 if request.italic else 0)]
+    if not selections or any(c.fallback or c.selected.digest != first.digest
+                             or c.selected.index != face.index or c.selected.face != face
+                             for c in selections):
+        return finding("Controlled request lacks a unique matching binary and face")
+    return finding("Distinct attachment UIDs resolve to the same verified rendering input", True)
+
+
+def _policy_checks(result, authority, matches, groups):
+    for group in groups:
+        if group.equivalent:
+            yield Check("render_input_equivalent", group.detail, Verdict.READY)
+        else:
+            yield Check("ambiguous_authority", group.detail, Verdict.REVIEW)
+    if authority is fonts.State.UNKNOWN or any(m.state is fonts.State.UNKNOWN for _, m in matches):
+        yield Check("unknown_font_authority", "Static font authority remains unknown", Verdict.REVIEW)
+    if not result.associated:
+        yield Check("unverified_track_provenance", "No verified episode-local track", Verdict.REVIEW)
+    if any(c.fallback for batch in result.original for c in batch.choices):
+        yield Check("controlled_fallback", "Controlled selection used substitution", Verdict.REVIEW)
+    diagnostics = tuple(msg.lower() for batch in result.original for _, msg in batch.diagnostics)
+    if any("glyph" in msg for msg in diagnostics):
+        yield Check("missing_glyph", "Controlled renderer reported missing glyphs", Verdict.REVIEW)
+    if any("fallback" in msg for msg in diagnostics):
+        yield Check("glyph_fallback", "Controlled renderer reported fallback", Verdict.REVIEW)
 
 
 def _traces(evidence):
@@ -218,11 +281,12 @@ def _traces(evidence):
     _require(tuple(b.timestamps for b in result.original) ==
              tuple(times[i:i+limit] for i in range(0, len(times), limit)),
              "batches", "Incomplete or inconsistent selection batches")
-    faces = {(a.digest, face.index): face for a in evidence.assets for face in a.faces}
+    # Do not let inventory order pick one metadata record for a duplicate.
+    faces = {(a.digest, face.index, face) for a in evidence.assets for face in a.faces}
     for batch in result.original:
         for choice in batch.choices:
             s = choice.selected
-            _require(s.face and s.face == faces.get((s.digest, s.index))
+            _require(s.face and (s.digest, s.index, s.face) in faces
                      and s.file.startswith(s.digest + ".")
                      and (not s.face.postscript or s.reported_name in s.face.postscript),
                      "selection", "Selected face outside the verified pack")
@@ -244,6 +308,7 @@ def evaluate_publication_readiness(source: bytes, candidate: bytes, scope: Scope
     """Assess caller-supplied current bytes. Never render, persist or repair."""
     checks = []
     provider = authority = None
+    groups = ()
     src = _digest(source) if type(source) is bytes else ""
     dst = _digest(candidate) if type(candidate) is bytes else ""
 
@@ -302,7 +367,7 @@ def evaluate_publication_readiness(source: bytes, candidate: bytes, scope: Scope
             raise _Rejected(Check("provider", result.reason, Verdict.UNSUPPORTED))
         _require(result.comparison, "controlled", "Missing controlled samples")
         _samples(result.comparison, evidence, points, True)
-        authority = _authority(doc, evidence)
+        authority, matches = _authority(doc, evidence)
         _require(authority is not fonts.State.CONFLICT, "authority", "Conflicting F1 evidence")
         passed("pack", "Verified attachment inventory for the specified container")
         if result.associated:
@@ -312,11 +377,15 @@ def evaluate_publication_readiness(source: bytes, candidate: bytes, scope: Scope
                  Verdict.STALE_EVIDENCE)
         passed("freshness", "Evidence matches the independently retained receipt")
         checks.append(decision)
-        if authority is fonts.State.AMBIGUOUS:
-            checks.append(Check("ambiguous_authority", "Multiple plausible face or attachment identities",
-                                Verdict.REVIEW))
+        groups = tuple(_rendering_input(request, match, evidence) for request, match in matches
+                       if match.state is fonts.State.AMBIGUOUS)
+        _require(authority is not fonts.State.AMBIGUOUS or groups,
+                 "ambiguity", "Missing ambiguity evidence")
+        checks.extend(_policy_checks(result, authority, matches, groups))
     except _Rejected as exc:
         checks.append(exc.check)
     except (ValueError, KeyError, TypeError, AttributeError, IndexError, OverflowError) as exc:
         checks.append(Check("invalid", f"Malformed or inconsistent evidence: {exc}", Verdict.BLOCKED))
-    return Assessment(checks[-1].state, tuple(checks), src, dst, receipt, provider, authority)
+    # A successful group never clears an earlier review or failed prerequisite.
+    verdict = next((c.state for c in reversed(checks) if c.state is not Verdict.READY), Verdict.READY)
+    return Assessment(verdict, tuple(checks), src, dst, receipt, provider, authority, groups)

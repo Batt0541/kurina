@@ -411,7 +411,9 @@ An actor replacing both evidence and receipt could forge a claim. Before
 crossing trust boundaries require an authenticated receipt or fresh trusted
 validation. Never issue a replacement receipt just to accept changed evidence.
 
-Use `publication-v1` with the current planner and transform versions and
+Phase 3E-R1 changes how the same observations can affect readiness.
+A `publication-v1` receipt is STALE_EVIDENCE. Require a fresh trusted
+assessment under `publication-v2` with the current planner and transform versions and
 `rgb24-gray-ms-v1`. Bump the gate schema for incompatible changes to parsing,
 semantic inference, planning, transformation, sampling, font resolution,
 trace interpretation or the fingerprint format. Reject obsolete receipts.
@@ -451,14 +453,49 @@ completed checks, reason codes, explanation, digests and the supplied receipt.
    Recompute F1 for the pack, retaining ambiguity across distinct attachment
    UIDs even when they share bytes. A static conflict blocks evaluation.
 5. Require a matching receipt. READY requires CONTROLLED_EQUIVALENT with
-   verified association and no outstanding authority ambiguity. REVIEW
+   verified association and no remaining review reason. REVIEW
    covers controlled fallback (including missing glyphs), pack-only
-   PROVENANCE_UNVERIFIED or ambiguous F1 identity. No global authored-font
+   PROVENANCE_UNVERIFIED or unresolved rendering inputs. No global authored-font
    EQUIVALENT verdict is required. BLOCKED covers missing mandatory proof,
    invalid structure, inconsistent evidence, mismatches and contamination.
    STALE_EVIDENCE covers changed source, candidate, scope, versions or pins.
    UNSUPPORTED covers environments without the required rendering capability
    or usable prior controlled proof. A skipped acceptance check supplies none.
+
+### Phase 3E-R1 — rendering-input equivalence
+
+Keep four identities separate.
+
+- Provenance retains the episode, container, track, extraction, attachment
+  ID, UID, filename and relative path. F1 ambiguity survives distinct UIDs.
+- A binary is identified by the SHA-256 of verified bytes and their length.
+- A face is the binary digest plus face index, including index zero for a
+  single-face font. Collection members with different indices remain distinct.
+- A rendering input is assessed per ambiguous ASS request and observed F3
+  selection. It carries the candidate digest/index pairs and **all** relevant
+  provenance records within the receipt's scope.
+
+Only after the preceding checks succeed, revisit every asset behind every
+ambiguous match. Require one binary and face, multiple independently pinned
+attachment records in this episode's verified track, equal positive lengths,
+identical parsed face inventories and explicit glyph counts and Unicode
+coverage. Require a static face and at least one selection for the requested
+family, weight and slant. Every such selection in the matching isolated F3
+traces must use that exact binary, index and face without substitution.
+The upstream inventory hashes the bytes. The evaluator consumes trusted
+pins and does no filesystem reads. The private regression also compares
+duplicate bytes directly. A matching name or a copy in another episode,
+an F2 probe or host pixel equality cannot supply this proof.
+
+`render_input_equivalent` removes only the duplicate-identity review reason
+for that request. It cannot change F1 AMBIGUOUS into AUTHORITATIVE or identify
+an intended UID. Other groups can still report `ambiguous_authority`.
+`controlled_fallback`, `missing_glyph`, `glyph_fallback`,
+`unverified_track_provenance` and `unknown_font_authority` independently
+retain REVIEW. Missing static weight matches remain distinct from an unknown
+document or request. No nearest-weight inference is added. A successful
+group cannot clear a prior review, stale receipt or blocked prerequisite.
+Historical authored-font equivalence stays UNVERIFIED. The writer is blocked.
 
 ### Future filesystem contract — design only
 

@@ -351,25 +351,39 @@ validators, then checks the unchanged source against the pinned bundle.
 Only the upstream validators use private ephemeral renderer inputs. The gate
 does no I/O. Inventory snapshots guard the fixtures. The report stays local.
 
-| Episode | Track | Aliases | F1 within recovered pack | F3 | Gate |
-|---|---|---:|---|---|---|
-| 01 | English Forced | 11 | AMBIGUOUS | Fallback, unresolved glyph | REVIEW |
-| 01 | English Full | 15 | AMBIGUOUS | Fallback, unresolved glyph | REVIEW |
-| 01 | French Full | 15 | PARTIAL | Provenance unverified | REVIEW |
-| 12 | English Forced | 7 | AMBIGUOUS | Controlled equivalent | REVIEW |
-| 12 | English Full | 10 | AMBIGUOUS | Controlled equivalent | REVIEW |
-| 12 | French Forced | 2 | UNKNOWN | Fallback | REVIEW |
-| 12 | French Full | 10 | AMBIGUOUS | Fallback | REVIEW |
-| 13 | English Forced | 7 | AMBIGUOUS | Controlled equivalent | REVIEW |
-| 13 | English Full | 10 | AMBIGUOUS | Controlled equivalent | REVIEW |
-| 13 | French Forced | 2 | UNKNOWN | Fallback | REVIEW |
-| 13 | French Full | 13 | AMBIGUOUS | Fallback | REVIEW |
+### Phase 3E-R1 — duplicate attachment evidence
+
+`test_rendering_identity.py` covers identical copies, three UIDs, conflicting
+metadata and cmap data, different binaries sharing names, collection indices,
+wrong episode or track pins, trace divergence, absent selections, fallback,
+missing glyphs, unknown authority, v1 receipt rejection and read-only replay.
+The private harness above compares the duplicate bytes inside each relevant
+pack and checks the new verdicts independently of the checkpoint baseline.
+
+| Episode | Track | Aliases | F1 within recovered pack | F3 | 3E | 3E-R1 |
+|---|---|---:|---|---|---|---|
+| 01 | English Forced | 11 | AMBIGUOUS | Fallback, unresolved glyph | REVIEW | REVIEW |
+| 01 | English Full | 15 | AMBIGUOUS | Fallback, unresolved glyph | REVIEW | REVIEW |
+| 01 | French Full | 15 | PARTIAL | Provenance unverified | REVIEW | REVIEW |
+| 12 | English Forced | 7 | AMBIGUOUS | Controlled equivalent | REVIEW | READY |
+| 12 | English Full | 10 | AMBIGUOUS | Controlled equivalent | REVIEW | READY |
+| 12 | French Forced | 2 | UNKNOWN | Fallback | REVIEW | REVIEW |
+| 12 | French Full | 10 | AMBIGUOUS | Fallback | REVIEW | REVIEW |
+| 13 | English Forced | 7 | AMBIGUOUS | Controlled equivalent | REVIEW | READY |
+| 13 | English Full | 10 | AMBIGUOUS | Controlled equivalent | REVIEW | READY |
+| 13 | French Forced | 2 | UNKNOWN | Fallback | REVIEW | REVIEW |
+| 13 | French Full | 13 | AMBIGUOUS | Fallback | REVIEW | REVIEW |
 
 Each document requires 96 exact pairs in each environment, full alias
 coverage, matching controlled traces and a current receipt. The four clean
-F3 observations still face duplicate olivier attachment UIDs for identical
-bytes. The episode 01 English tracks also have multiple plausible Candara
+F3 observations change solely because the episode-local olivier copies
+have identical bytes, metadata and coverage and F3 selects the same face
+at index zero. Their UIDs remain distinct. The same finding does not clear
+fallback or missing glyphs elsewhere. The episode 01 English tracks also have multiple plausible Candara
 faces. The episode 01 French Full revision lacks a verified local track.
 F2 probes describe renderer choices and cannot select an authoritative UID.
 The private matrix fixes the corpus expectations. Production has no episode
 names or corpus totals. Historical authored equivalence remains UNVERIFIED.
+
+The checkpoint had 11 REVIEW. R1 has 4 READY and 7 REVIEW. Both have zero
+BLOCKED, STALE_EVIDENCE and UNSUPPORTED in this corpus. No ASS writer is enabled.
