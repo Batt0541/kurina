@@ -28,6 +28,7 @@ distinguishes prototype evidence from production readiness.
 | Phase 3E-R2 controlled fallback | EXPERIMENTAL, read-only. Six READY and five REVIEW for sampled transformation preservation. Missing authored fonts remain unresolved. F1 unchanged, historical authored-font equivalence UNVERIFIED, ASS writer BLOCKED. |
 | Phase 3E-R3 confirmed absence | EXPERIMENTAL, read-only. Eight READY and three REVIEW for sampled transformation preservation. French Forced in episodes 12 and 13 retains F1 UNKNOWN. Historical authored-font equivalence UNVERIFIED. ASS writer BLOCKED. |
 | Phase 3E-R4 Bleach 01 English | Read-only diagnostics. Both English documents retain REVIEW for distinct Candara inputs and unresolved glyphs under substitution. French Full retains its independent provenance issue. Eight READY, three REVIEW. Authored appearance UNVERIFIED. ASS writer BLOCKED. |
+| Phase 3E-R5 Bleach 01 French Full | Strong revision lineage, distinct from recovered track 5. Exact association still required. REVIEW, F1 PARTIAL. Eight READY and three REVIEW overall. Authored-font equivalence UNVERIFIED. ASS writer BLOCKED. |
 | Fusion write path | NOT VALIDATED |
 
 See the [test matrix](TEST_MATRIX.md) for the provenance and limits of each result.

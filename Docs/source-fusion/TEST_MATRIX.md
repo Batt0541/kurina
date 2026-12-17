@@ -453,3 +453,33 @@ No diagnostic subset contributes to a readiness receipt.
 
 F1 remains AMBIGUOUS for these tracks. Historical authored appearance is
 UNVERIFIED. ASS writer BLOCKED.
+
+### Phase 3E-R5 — Bleach 01 French Full revision comparison
+
+Run private `acceptance_revision.py` with the F3 font root. Compare the
+fixture against the supplied French Full extraction, separately from
+historical source-to-candidate validation. The R3/R4 readiness matrix holds.
+
+| Evidence | Historical fixture → recovered track 5 |
+|---|---|
+| Script Info | All 14 fields identical. Aegisub generator comment differs. |
+| Styles | 16 shared definitions identical in all fields. Only the fixture has Default 2. |
+| Dialogue | 5,249 → 5,250. Pair unique full records first, then unique residuals excluding Style or End. Never guess duplicate pairings. |
+| Matches | 4,948 exact, 284 style-reference changes, 17 end-time changes, one added Pseudo event. All historical Text fields including overrides survive. |
+| Effects | Seven OP Kanji, six ED Kanji and four ED Romanji zero-duration records become positive-duration records. |
+| Comments | Same 99 records in a different permutation. |
+| Font requests | Both use 12 family names. Jester108 weight 400 upright and italic requests disappear. The recovered revision uses bold variants for these lines. |
+
+Default 2 and Default differ in bold, outline, shadow and all three margins.
+Under the same isolated pack, all 284 affected midpoints differ. Switching
+only the style references in memory reproduces the recovered pixels at
+all 284. At the 17 extended effect midpoints and the Pseudo midpoint,
+omitting those recovered events reproduces historical pixels. Shared-content
+controls match at 2000, 118000, 144000 and 1287850 ms. Reversing only
+Comment records changes none of the 306 sampled frames. This targeted
+sample is not a whole-episode similarity estimate.
+
+Synthetic tests cover exact association, systematic changes, ambiguous
+alignment, retiming, rewritten content, overrides, unrelated comments,
+font changes, foreign scope, stale identities and read-only evaluation.
+Historical authored-font equivalence remains UNVERIFIED. ASS writer BLOCKED.

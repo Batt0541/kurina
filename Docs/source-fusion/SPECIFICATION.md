@@ -372,7 +372,8 @@ coverage. Unobserved static requests remain outside the sampled claim.
 - CONTROLLED_EQUIVALENT_WITH_FALLBACK records the same transformation checks
   with controlled substitution or glyph diagnostics. Even identical missing
   glyphs can produce identical frames. Inspect failed lookups separately.
-- PROVENANCE_UNVERIFIED preserves diagnostic comparisons for unrelated revisions.
+- PROVENANCE_UNVERIFIED preserves diagnostic comparisons without verified
+  track association, including related but distinct revisions.
 - CONTROLLED_MISMATCH records differing pixels or ordered traces.
 - BLOCKED covers unsafe or incomplete evidence, including external selections,
   unknown providers, damaged packs and incomplete sampling.
@@ -582,6 +583,28 @@ but does not prove a specific terminal glyph ID or intended appearance.
 Event probes are private diagnostics outside the receipt. No new verdict
 interpretation applies. Keep `publication-v4`, F1 and R1–R3 unchanged.
 Historical authored appearance remains UNVERIFIED. ASS writer BLOCKED.
+
+### Phase 3E-R5 — revision lineage and track association
+
+Retain the exact-track requirement. The existing association check compares
+ordered style and event records and permits the documented intact Comment
+block relocation. Common authorship markers, unique matching records and
+systematic edits can strongly support a revision relationship without
+establishing exact record identity or the direction of editing.
+
+The supplied identification and extraction associate French Full track 5
+with the recovered Bleach 01 container. R5 checked the supplied manifests,
+extraction and 166 attachments. The original MKV was unavailable for
+independent re-extraction. The older fixture has different style definitions,
+effective requests and timed effects. Use the episode pack for diagnostic
+comparisons only. Never transfer track pins or attachment authority from
+the recovered revision to this fixture.
+
+Keep `unverified_track_provenance` and REVIEW even when the fixture and
+its own candidate have identical sampled pixels. Cross-revision comparisons
+are outside the readiness receipt and grant no exception. Keep
+`publication-v4`, F1 and R1–R4 unchanged. Historical authored-font
+equivalence remains UNVERIFIED. ASS writer BLOCKED.
 
 ### Future filesystem contract — design only
 
