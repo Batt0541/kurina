@@ -387,7 +387,7 @@ separate. No verdict grants authored font identity or publication permission.
 `publication.evaluate_publication_readiness(source, candidate, scope, evidence, receipt)`
 assesses **these exact bytes**. It accepts no paths and invokes no renderer,
 remuxer, logger or writer. READY means the limited transformation claim is
-supported for a future writer. No result authorises an operation today.
+supported for the isolated Phase 3F writer. The gate itself performs no I/O.
 The claim covers preservation of unresolved content and observed rendering
 under recorded conditions. It cannot certify unsampled frames, the author's
 original fonts, a transplant, timing compatibility or a finished MKV.
@@ -498,7 +498,7 @@ an intended UID. Other groups can still report `ambiguous_authority`.
 retain REVIEW. Missing static weight matches remain distinct from an unknown
 document or request. No nearest-weight inference is added. A successful
 group cannot clear a prior review, stale receipt or blocked prerequisite.
-Historical authored-font equivalence stays UNVERIFIED. The writer is blocked.
+Historical authored-font equivalence stays UNVERIFIED. The writer remained blocked at this checkpoint.
 
 ### Phase 3E-R2 — controlled missing-family substitution
 
@@ -528,7 +528,7 @@ R1 duplicate checks and F1 states are unchanged. R2 alone retains `unknown_font_
 as an independent REVIEW because a repeat demonstrates reproducibility
 within the supplied pack and cannot establish unknown static authority.
 Missing authored identities stay unresolved even for READY documents.
-Historical authored-font equivalence remains UNVERIFIED. ASS writer BLOCKED.
+Historical authored-font equivalence remains UNVERIFIED. ASS writer BLOCKED at this checkpoint.
 
 ### Phase 3E-R3 — confirmed absence under UNKNOWN document authority
 
@@ -560,7 +560,7 @@ Only the latter can qualify. No F1 state or R1/R2 decision changes.
 Record `unknown_authority_confirmed_absence` only for this exception.
 Otherwise retain `unknown_font_authority` or the stricter prerequisite
 failure. Independent review reasons still apply. Historical authored-font
-equivalence remains UNVERIFIED. ASS writer BLOCKED.
+equivalence remains UNVERIFIED. ASS writer BLOCKED at this checkpoint.
 
 ### Phase 3E-R4 — renderer and glyph diagnostics
 
@@ -582,7 +582,7 @@ second unsupported character supports preserved placeholder behaviour
 but does not prove a specific terminal glyph ID or intended appearance.
 Event probes are private diagnostics outside the receipt. No new verdict
 interpretation applies. Keep `publication-v4`, F1 and R1–R3 unchanged.
-Historical authored appearance remains UNVERIFIED. ASS writer BLOCKED.
+Historical authored appearance remains UNVERIFIED. ASS writer BLOCKED at this checkpoint.
 
 ### Phase 3E-R5 — revision lineage and track association
 
@@ -604,29 +604,64 @@ Keep `unverified_track_provenance` and REVIEW even when the fixture and
 its own candidate have identical sampled pixels. Cross-revision comparisons
 are outside the readiness receipt and grant no exception. Keep
 `publication-v4`, F1 and R1–R4 unchanged. Historical authored-font
-equivalence remains UNVERIFIED. ASS writer BLOCKED.
+equivalence remains UNVERIFIED. ASS writer BLOCKED at this checkpoint.
 
-### Future filesystem contract — design only
+## Phase 3F — isolated ASS publication
 
-Re-read and recheck the source, evidence, candidate and destination immediately
-before publication. Use an explicit managed destination distinct from the
-source, reject aliases via hard links or symlinks, and never overwrite an
-existing file. Pin the destination directory identity and use a private
-exclusive same-directory temporary file. Write the validated bytes in binary
-mode, flush, fsync and verify the full digest before atomic no-replace
-installation. Recheck the installed file and sync its directory before
-reporting success. No check-then-overwrite fallback.
+`publish.publish_candidate(source, candidate, assessment, destination,
+evidence=..., receipt=...)` is an experimental internal API. The caller
+supplies a source file path, immutable validated bytes, a trusted Phase 3E
+assessment, an explicit output file path, the evidence snapshot and the
+independently retained receipt. No CLI, scanner, MKV or remux code calls it.
 
-Disk full, permission loss, interruption, a vanished or replaced directory,
-a collision, changed input or checksum failure abort the operation. Remove
-only owned temporary files. After installation, report verification failure
-and quarantine or remove only a provably owned, unchanged installation.
-If ownership or durability is uncertain, report the exact recovery state
-and require review. Recovery must distinguish an interrupted installation
-from a completed one. Never delete or replace unrelated files.
+Only READY with successful gate checks is eligible. Every other verdict
+is refused before filesystem access. No override or replacement mode exists.
+Check the current `publication-v4` fingerprint against the retained receipt
+and assessment, including both byte identities. Recheck before installation.
+The caller must validate current external evidence at collection and supply
+the genuine gate objects in process. This API cannot authenticate fabricated
+objects or discover changed external assets absent from the supplied snapshot.
+It never re-renders, regenerates, decodes or serialises the candidate.
+Historical authored-font equivalence remains UNVERIFIED. READY covers only
+the sampled transformation under the conditions recorded by Phase 3E.
 
-A future protected record should reference schema, verdict, source, candidate
-and output SHA-256, semantic and plan fingerprints, receipt and render
-references, destination identity and UTC completion time. Couple its success
-state to verified installation. An interrupted or failed record must never
-report a completed publication. No record persistence exists in Phase 3E.
+### Filesystem contract
+
+Use absolute paths with real directory components and an explicit `.ass`
+destination. Reject traversal, symbolic links, special files, source aliases
+and all existing targets. Use a caller-managed, owner-writable directory
+owned by the effective user with no group or other write bits. The caller
+must exclude untrusted ACL access and concurrent tampering with staging
+files. The caller chooses the directory, there is no automatic output root.
+Walk components with no-follow directory descriptors. Keep the destination
+directory pinned and recheck its identity. Reopen the regular source without
+following links and check its device, inode and SHA-256 before staging,
+before install and after publication.
+
+1. Exclusively create a random sibling with mode 0600 subject to umask.
+   Use unbuffered binary I/O, reject short writes, fsync and reopen the
+   staging inode to check length and SHA-256.
+2. Install via descriptor-relative `os.link` with no symlink following.
+   The same-directory hard link is the atomic commit point. A concurrent
+   destination wins without replacement. Never fall back to rename,
+   overwrite, copy or shell commands. Linux and macOS require a filesystem
+   and Python build supporting these operations. Fail closed on errors.
+3. Remove only the staging name if it still identifies the owned inode.
+   Sync the directory, reopen the installed regular file and verify identity,
+   length and SHA-256 before reporting success.
+
+Pre-install failures leave no partial final output. Interrupted staging or
+lost permissions can require manual cleanup. A directory sync, close or
+verification failure after linking returns FAILED and flags recovery.
+A fully staged file can already be visible. Never blindly unlink the public
+path, which may have changed ownership. Inspect the destination and any
+staging name against the trusted receipt before recovery. Atomic visibility
+does not ensure power-loss durability. Process death can leave a staging
+name or an unconfirmed installation without a returned execution record.
+
+The frozen `Execution` result (`ass-publication-v1`) records PUBLISHED,
+REFUSED or FAILED, reason code, verdict, readiness receipt, source pin,
+candidate and observed output digests, destination, staging byte count,
+method, installation acknowledgement, verification and recovery state.
+Only PUBLISHED signals completion. The record stays in memory. There is
+no sidecar, logging of subtitle content or persistent transaction journal.

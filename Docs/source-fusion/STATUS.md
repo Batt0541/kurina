@@ -22,13 +22,14 @@ distinguishes prototype evidence from production readiness.
 | Phase 3D sampled rendering | EXPERIMENTAL. Historical rendering UNVERIFIED due to incomplete font context |
 | Phase 3D-F1 font authority | EXPERIMENTAL read-only inventory. The original Bleach 12 inventory left episodes 01 and 13 UNKNOWN. Phase 3E separately evaluates the three recovered packs with episode-local provenance. Historical rendering remains UNVERIFIED. |
 | Phase 3D-F2 renderer diagnostics | EXPERIMENTAL. Isolated synthetic probes only. Historical rendering remains UNVERIFIED. |
-| Phase 3D-F3 recovered fonts | EXPERIMENTAL sampled transformation. Four controlled matches without observed fallback, six with fallback, one related revision. Authored rendering remains UNVERIFIED. Publication remains blocked. |
-| Phase 3E readiness | EXPERIMENTAL, read-only gate for one exact candidate. Authored-font equivalence remains UNVERIFIED. No ASS writer, CLI or remux integration. |
+| Phase 3D-F3 recovered fonts | EXPERIMENTAL sampled transformation. Four controlled matches without observed fallback, six with fallback, one related revision. Authored rendering remains UNVERIFIED. F3 alone cannot authorise publication. |
+| Phase 3E readiness | EXPERIMENTAL, read-only gate for one exact candidate. Authored-font equivalence remains UNVERIFIED. The gate performs no filesystem publication. |
 | Phase 3E-R1 rendering-input identity | EXPERIMENTAL, read-only. Four candidates READY for the sampled transformation claim, seven REVIEW. Duplicate attachment UIDs remain provenance-distinct and F1 remains unchanged. Historical authored-font equivalence is UNVERIFIED. ASS writer BLOCKED. |
 | Phase 3E-R2 controlled fallback | EXPERIMENTAL, read-only. Six READY and five REVIEW for sampled transformation preservation. Missing authored fonts remain unresolved. F1 unchanged, historical authored-font equivalence UNVERIFIED, ASS writer BLOCKED. |
-| Phase 3E-R3 confirmed absence | EXPERIMENTAL, read-only. Eight READY and three REVIEW for sampled transformation preservation. French Forced in episodes 12 and 13 retains F1 UNKNOWN. Historical authored-font equivalence UNVERIFIED. ASS writer BLOCKED. |
-| Phase 3E-R4 Bleach 01 English | Read-only diagnostics. Both English documents retain REVIEW for distinct Candara inputs and unresolved glyphs under substitution. French Full retains its independent provenance issue. Eight READY, three REVIEW. Authored appearance UNVERIFIED. ASS writer BLOCKED. |
-| Phase 3E-R5 Bleach 01 French Full | Strong revision lineage, distinct from recovered track 5. Exact association still required. REVIEW, F1 PARTIAL. Eight READY and three REVIEW overall. Authored-font equivalence UNVERIFIED. ASS writer BLOCKED. |
+| Phase 3E-R3 confirmed absence | EXPERIMENTAL, read-only. Eight READY and three REVIEW for sampled transformation preservation. French Forced in episodes 12 and 13 retains F1 UNKNOWN. Historical authored-font equivalence UNVERIFIED. |
+| Phase 3E-R4 Bleach 01 English | Read-only diagnostics. Both English documents retain REVIEW for distinct Candara inputs and unresolved glyphs under substitution. French Full retains its independent provenance issue. Eight READY, three REVIEW. Authored appearance UNVERIFIED. |
+| Phase 3E-R5 Bleach 01 French Full | Strong revision lineage, distinct from recovered track 5. Exact association still required. REVIEW, F1 PARTIAL. Eight READY and three REVIEW overall. Authored-font equivalence UNVERIFIED. |
+| Phase 3F guarded ASS publication | EXISTS — EXPERIMENTAL / ISOLATED. Linux validation passed. Native macOS publication validation remains OUTSTANDING. READY only, exact validated bytes, explicit destination and atomic no-clobber installation. Eight historical temporary publications and three refusals. No normal CLI, MKV or stable remux integration. |
 | Fusion write path | NOT VALIDATED |
 
 See the [test matrix](TEST_MATRIX.md) for the provenance and limits of each result.

@@ -233,7 +233,7 @@ CoreText after checking the evidence, including independent F3 host
 pixels, samples and aliases. Unknown or mixed providers, renderer errors,
 changed assets and failed fontconfig isolation or traces fail acceptance.
 Linux/fontconfig remains the authority for controlled F2/F3 evidence.
-Historical authored equivalence remains UNVERIFIED and ASS publication remains blocked.
+Historical authored equivalence remains UNVERIFIED and ASS publication remained blocked at that checkpoint.
 
 Public tests cover deterministic sampling and RGB metrics. Optional integration
 controls require FFmpeg/libass and a locally verifiable DejaVu Sans face.
@@ -386,7 +386,7 @@ The private matrix fixes the corpus expectations. Production has no episode
 names or corpus totals. Historical authored equivalence remains UNVERIFIED.
 
 The checkpoint had 11 REVIEW. R1 has 4 READY and 7 REVIEW. Both have zero
-BLOCKED, STALE_EVIDENCE and UNSUPPORTED in this corpus. No ASS writer is enabled.
+BLOCKED, STALE_EVIDENCE and UNSUPPORTED in this corpus. No ASS writer was enabled at that checkpoint.
 
 ### Phase 3E-R2 — controlled fallback
 
@@ -408,7 +408,7 @@ REVIEW and zero BLOCKED, STALE_EVIDENCE or UNSUPPORTED.
 duplicates, independent review reasons, host contamination, inconsistent
 requests, traces, asset pins, scopes, pixels, coverage, repeat changes,
 obsolete receipts and read-only replay. F1 and F3 remain unchanged.
-Historical authored-font equivalence remains UNVERIFIED. ASS writer BLOCKED.
+Historical authored-font equivalence remains UNVERIFIED. ASS writer BLOCKED at this checkpoint.
 
 ### Phase 3E-R3 — confirmed absence
 
@@ -428,7 +428,7 @@ review reasons, including the French Full track association gap.
 metadata and alias conflicts, request and renderer changes, independent
 review reasons, stale v3 receipts and read-only replay. This evidence
 covers sampled transformation preservation only. Historical authored-font
-equivalence remains UNVERIFIED. ASS writer BLOCKED.
+equivalence remains UNVERIFIED. ASS writer BLOCKED at this checkpoint.
 
 ### Phase 3E-R4 — Bleach 01 English
 
@@ -452,7 +452,7 @@ No diagnostic subset contributes to a readiness receipt.
   traces, selection and pixel changes, and host-only evidence.
 
 F1 remains AMBIGUOUS for these tracks. Historical authored appearance is
-UNVERIFIED. ASS writer BLOCKED.
+UNVERIFIED. ASS writer BLOCKED at this checkpoint.
 
 ### Phase 3E-R5 — Bleach 01 French Full revision comparison
 
@@ -482,4 +482,29 @@ sample is not a whole-episode similarity estimate.
 Synthetic tests cover exact association, systematic changes, ambiguous
 alignment, retiming, rewritten content, overrides, unrelated comments,
 font changes, foreign scope, stale identities and read-only evaluation.
-Historical authored-font equivalence remains UNVERIFIED. ASS writer BLOCKED.
+Historical authored-font equivalence remains UNVERIFIED. ASS writer BLOCKED at this checkpoint.
+
+### Phase 3F — guarded single-file publication
+
+Run `test_publish.py` with ordinary regression tests. Exercise real temporary
+directories and synthetic Phase 3E assessments. Check direct byte equality
+including UTF-8 BOM, non-ASCII opaque content, CRLF and absent final newline.
+Cover every non-READY state, stale snapshots, changed inputs, unsafe paths,
+permissions, short writes, interruption, sync errors, checksum failures,
+staging replacement and directory swaps. Inject a competing file or symlink
+at installation and race four publishers. Exactly one publisher can succeed.
+Post-install failures require explicit recovery without deleting a competing
+file. Check isolation from transformation, subprocesses and remux functions.
+
+Private `acceptance_publication.py` uses each current v4 assessment and
+an independently retained receipt. Publish only to a fresh temporary
+directory for each document. The R3–R5 matrix above remains authoritative.
+
+| Corpus | Expected execution |
+|---|---|
+| Bleach 12 and 13, English and French Forced and Full | 8 PUBLISHED, exact candidate bytes and digest, distinct source identity |
+| Bleach 01 English Forced, English Full and French Full | 3 REFUSED, empty destination directories |
+
+Verify source and pack snapshots, no sidecars or staging remnants and removal
+of each temporary directory. Historical authored-font equivalence remains
+UNVERIFIED. This exercise provides no MKV, CLI or stable remux integration.

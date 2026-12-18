@@ -7,6 +7,9 @@ import json
 import os
 from pathlib import Path
 import unittest
+from tempfile import TemporaryDirectory
+
+from kurina.source_fusion.publish import Status, publish_candidate
 
 from kurina.source_fusion import controlled_render, render_validation
 from kurina.source_fusion.ass import parse_ass
@@ -148,8 +151,9 @@ class PublicationAcceptance(unittest.TestCase):
                 proof = InventoryProof(scope, sha256(info).hexdigest(),
                                        sha256(checksums.read_bytes()).hexdigest(), entries)
                 complete = replace(rerun, inventory=proof)
+                current_receipt = capture_receipt(complete)
                 r3 = evaluate_publication_readiness(data, candidate.candidate, scope, complete,
-                                                    capture_receipt(complete))
+                                                    current_receipt)
                 qualified[r3.verdict] += 1
                 print("R3", folder.name, path.stem, r3.authority, r3.verdict.value,
                       [c.code for c in r3.checks if c.state is not Verdict.READY], flush=True)
@@ -179,6 +183,25 @@ class PublicationAcceptance(unittest.TestCase):
                     times = [p.ms for p in result.comparison.points if 239260 <= p.ms < 241920]
                     issues = {msg for b in result.original for _, msg in b.diagnostics}
                     print("R4", path.stem, sorted(selections), times, sorted(issues), flush=True)
+                with TemporaryDirectory() as work:
+                    target = Path(work).resolve() / "published.ass"
+                    execution = publish_candidate(path, candidate.candidate, r3, target,
+                                                  evidence=complete, receipt=current_receipt)
+                    print("3F", folder.name, path.stem, execution.status.value, execution.reason,
+                          flush=True)
+                    if r3.verdict is Verdict.READY:
+                        self.assertIs(execution.status, Status.PUBLISHED, execution.reason)
+                        self.assertTrue(execution.verified)
+                        self.assertFalse(target.samefile(path))
+                        self.assertTrue(target.read_bytes() == candidate.candidate)
+                        self.assertEqual(execution.output_digest, candidate.candidate_digest)
+                        self.assertEqual(list(target.parent.iterdir()), [target])
+                    else:
+                        self.assertIs(execution.status, Status.REFUSED)
+                        self.assertEqual(execution.reason, "not_ready")
+                        self.assertFalse(list(target.parent.iterdir()))
+                    self.assertTrue(path.read_bytes() == data)
+                self.assertFalse(target.parent.exists())
                 pairs += len(host.samples)
                 aliases += len(host.covered_aliases)
         print("TOTAL", counts, repeated, qualified)
