@@ -71,3 +71,13 @@ Historical prototypes only.
 - Which SRT semantics can be inferred safely? How should generated ASS be identified?
 - What visual and accessibility rules should define Universal Kurina Style?
 - Should navigation be contextual or use a dedicated entry?
+
+## Phase 3G — experimental / isolated
+
+Single-ASS orchestration defaults to DRY_RUN. Only explicit PUBLISH with a
+destination and a current READY assessment invokes the guarded writer.
+Linux/fontconfig supplies the controlled historical baseline (8 READY,
+3 REVIEW). CoreText remains unsupported for fresh controlled isolation.
+Native Phase 3G acceptance is outstanding. Historical authored-font
+equivalence remains UNVERIFIED. No automatic, batch, CLI, MKV or stable
+pipeline integration exists.

@@ -676,3 +676,38 @@ identity, `evaluate_publication_readiness` returns UNSUPPORTED at the provider
 check, before authority and REVIEW reasons such as `missing_glyph` are evaluated.
 The writer refuses this assessment. Native filesystem compatibility can be
 tested independently with synthetic READY evidence.
+
+## Phase 3G — isolated single-document orchestration
+
+`orchestrator.run_source_fusion(Request(...))` coordinates one ASS document.
+The frozen request supplies a source Path, expected episode/container/track
+Scope, trusted Phase 3E Evidence (including track identifier, language and
+peers), and its independently retained publication-v4 Receipt. The caller
+owns evidence collection and pairing. This API cannot establish timeline
+compatibility or generate missing renderer authority.
+
+The coordinator parses current bytes, runs Phase 2 with the supplied peers,
+plans with 3B and transforms with 3C. It compares each result with the
+retained evidence and checks current source bytes before evaluation. Phase
+3E owns readiness, including its internal replay. The coordinator checks the
+returned source, candidate and receipt against this request. A changed
+source on the final READY recheck prevents publication. No new receipt is
+issued. No transformation follows evaluation.
+
+- Default `Mode.DRY_RUN` ignores any destination and never invokes the writer.
+  DRY_RUN_COMPLETE means eligible for this snapshot. No file was published.
+- Explicit `Mode.PUBLISH` requires a destination Path. Only READY can reach
+  Phase 3F, once, with the exact bytes passed to the gate. Use explicit
+  absolute paths. The writer owns final freshness, source protection,
+  no-clobber installation and verification. A repeat can be refused.
+- REVIEW, BLOCKED, STALE_EVIDENCE and UNSUPPORTED retain their checks and
+  stop before writing. Stage mismatches return STALE even when no assessment
+  exists. Invalid input and I/O failures are distinct from editorial review.
+
+The frozen source-fusion-orchestrator-v1 Report contains digests, byte length,
+role and plan counts, alias count, gate verdict and checks, status, reason,
+destination and attempt state. It omits subtitle payloads. Writer execution
+remains a nested ass-publication-v1 record. REFUSED, FAILED and
+RECOVERY_REQUIRED are distinct. Mutation is unknown if a failed attempt
+cannot establish whether staging occurred. Inspect the execution record
+before recovery. No automatic retry, batch, CLI, MKV or stable remux route exists.

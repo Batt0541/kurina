@@ -522,3 +522,20 @@ suite against temporary native files. It checks exact bytes and digests,
 source and link collisions, descriptor-relative staging, no-clobber races,
 fsync and cleanup. Passing this suite or skipping controlled isolation gives
 no new historical readiness or authored-font evidence.
+
+### Phase 3G — single-document orchestration
+
+Run `test_orchestrator.py` on both providers. Synthetic assessments exercise
+both modes for all five verdicts, deterministic reports, exact candidate
+identity at the gate and writer, stale inputs, invalid receipts, source
+changes, destination collisions, real writer failure and post-install
+recovery. Check that dry runs and non-READY requests never call the writer.
+
+The Phase 3F.1 command also exercises orchestration independently of direct
+writer checks. On Linux/fontconfig require 11 dry runs with zero attempts,
+eight eligible documents and three Bleach 01 reviews. In separate temporary
+directories require eight byte-exact installations and three reviews with
+zero writer calls. Check source and evidence snapshots and directory cleanup.
+On CoreText verify UNSUPPORTED in both modes with no orchestrated write
+before the controlled historical skip. The independent native synthetic
+suite remains required. A provider skip establishes no historical authority.

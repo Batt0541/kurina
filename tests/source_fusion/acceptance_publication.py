@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 from tempfile import TemporaryDirectory
 
+from kurina.source_fusion import orchestrator as flow
 from kurina.source_fusion.publish import Status, publish_candidate
 
 from kurina.source_fusion import controlled_render, render_validation
@@ -70,6 +71,36 @@ class PublicationAcceptance(unittest.TestCase):
             self.assertFalse(list(target.parent.iterdir()))
         return active
 
+
+    def check_flow(self, path, evidence, receipt, decision):
+        request = flow.Request(path, evidence.scope, evidence, receipt)
+        with TemporaryDirectory() as work, patch.object(
+                flow.publish, "publish_candidate", wraps=publish_candidate) as writer:
+            target = Path(work).resolve() / "flow.ass"
+            dry = flow.run_source_fusion(request)
+            self.assertIs(dry.verdict, decision.verdict, dry.reason)
+            self.assertEqual(dry.checks, decision.checks)
+            ready = decision.verdict is Verdict.READY
+            self.assertEqual(dry.eligible, ready)
+            self.assertFalse(dry.attempted or dry.filesystem_mutated)
+            writer.assert_not_called()
+            self.assertFalse(list(target.parent.iterdir()))
+            run = flow.run_source_fusion(replace(request, mode=flow.Mode.PUBLISH, destination=target))
+            self.assertEqual(run.verdict, decision.verdict)
+            self.assertEqual(run.candidate_digest, dry.candidate_digest)
+            if ready:
+                writer.assert_called_once()
+                self.assertIs(run.status, flow.Status.PUBLISHED, run.reason)
+                self.assertTrue(target.read_bytes() == evidence.transformation.candidate)
+                self.assertEqual(run.execution.output_digest, dry.candidate_digest)
+                self.assertEqual(list(target.parent.iterdir()), [target])
+            else:
+                writer.assert_not_called()
+                self.assertFalse(run.attempted or run.filesystem_mutated)
+                self.assertFalse(list(target.parent.iterdir()))
+                self.assertEqual(run.status, dry.status)
+            print("3G", dry.status.value, run.status.value, flush=True)
+        self.assertFalse(target.parent.exists())
 
     def test_corpus(self):
         base = Path(os.environ.get("KURINA_FONT_ROOT", ROOT.parent / "Font_Authority"))
@@ -136,6 +167,7 @@ class PublicationAcceptance(unittest.TestCase):
                 pairs += len(host.samples)
                 aliases += len(host.covered_aliases)
                 if active is Capability.RENDER_ONLY:
+                    self.check_flow(path, bundle_data, receipt, decision)
                     counts[decision.verdict] += 1
                     continue
                 groups = decision.rendering_inputs
@@ -209,6 +241,7 @@ class PublicationAcceptance(unittest.TestCase):
                 current_receipt = capture_receipt(complete)
                 r3 = evaluate_publication_readiness(data, candidate.candidate, scope, complete,
                                                     current_receipt)
+                self.check_flow(path, complete, current_receipt, r3)
                 qualified[r3.verdict] += 1
                 print("R3", folder.name, path.stem, r3.authority, r3.verdict.value,
                       [c.code for c in r3.checks if c.state is not Verdict.READY], flush=True)
