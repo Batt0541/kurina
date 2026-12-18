@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 from tempfile import TemporaryDirectory
 
 from kurina.source_fusion.publish import Status, publish_candidate
@@ -25,16 +26,61 @@ from kurina.source_fusion.publication import (
 from kurina.source_fusion.semantics import analyse
 
 if __package__:
+    from .acceptance_provider import Capability, capability, require_controlled
     from .acceptance_controlled_render import ROOT, FOCUS, corpus_paths, snapshot
     from .container_evidence import evidence, association, _checksums
 else:
+    from acceptance_provider import Capability, capability, require_controlled
     from acceptance_controlled_render import ROOT, FOCUS, corpus_paths, snapshot
     from container_evidence import evidence, association, _checksums
 
 
+def load_tests(loader, tests, pattern):
+    # Independent synthetic READY evidence, real native filesystem operations.
+    if __package__:
+        from .test_publish import WriterTests
+    else:
+        from tests.source_fusion.test_publish import WriterTests
+    tests.addTests(loader.loadTestsFromTestCase(WriterTests))
+    return tests
+
+
 class PublicationAcceptance(unittest.TestCase):
+    def check_provider(self, providers, decision, path, bundle, receipt):
+        result = bundle.controlled
+        self.assertEqual(len(providers), 1, result.reason)
+        active = capability(next(iter(providers)))
+        self.assertEqual(decision.host_provider, active.value)
+        if active is Capability.CONTROLLED_FONT_ISOLATION:
+            self.assertTrue(result.isolated, result.reason)
+            self.assertIn(decision.verdict, (Verdict.READY, Verdict.REVIEW), decision.checks)
+            return active
+
+        self.assertIs(result.verdict, controlled_render.Verdict.BLOCKED)
+        self.assertEqual(result.reason, "Unverified font provider")
+        self.assertFalse(result.isolated or result.original or result.candidate)
+        self.assertIs(decision.verdict, Verdict.UNSUPPORTED)
+        self.assertEqual([(c.code, c.detail) for c in decision.checks if c.state is not Verdict.READY],
+                         [("provider", result.reason)])
+        with TemporaryDirectory() as work:
+            target = Path(work).resolve() / "refused.ass"
+            execution = publish_candidate(path, bundle.transformation.candidate, decision, target,
+                                          evidence=bundle, receipt=receipt)
+            self.assertEqual((execution.status, execution.reason), (Status.REFUSED, "not_ready"))
+            self.assertFalse(list(target.parent.iterdir()))
+        return active
+
+
     def test_corpus(self):
         base = Path(os.environ.get("KURINA_FONT_ROOT", ROOT.parent / "Font_Authority"))
+        capabilities = set()
+        trace = controlled_render._trace
+
+        # Observe the actual controlled provider even on early trace rejection.
+        def observe(points, details, log, files):
+            providers.add(details[-1])
+            return trace(points, details, log, files)
+
         counts = Counter()
         repeated = Counter()
         qualified = Counter()
@@ -77,12 +123,21 @@ class PublicationAcceptance(unittest.TestCase):
                 plan = plan_document(doc, analysis)
                 candidate = transform(doc, plan)
                 host = render_validation.validate(data, candidate, plan, focus=focus)
-                result = controlled_render.validate(data, candidate, plan, root, pins, focus=focus)
+                providers = set()
+                with patch.object(controlled_render, "_trace", observe):
+                    result = controlled_render.validate(data, candidate, plan, root, pins, focus=focus)
                 bundle_data = Evidence(scope, analysis, tuple(t for t in tracks if t != analysis.track),
                                        plan, candidate, host, assets, result)
                 receipt = capture_receipt(bundle_data)
                 decision = evaluate_publication_readiness(path.read_bytes(), candidate.candidate,
                                                           scope, bundle_data, receipt)
+                active = self.check_provider(providers, decision, path, bundle_data, receipt)
+                capabilities.add(active)
+                pairs += len(host.samples)
+                aliases += len(host.covered_aliases)
+                if active is Capability.RENDER_ONLY:
+                    counts[decision.verdict] += 1
+                    continue
                 groups = decision.rendering_inputs
                 reviews = [c.code for c in decision.checks if c.state is Verdict.REVIEW]
                 print("R1", folder.name, path.stem, decision.authority, result.verdict.value,
@@ -202,10 +257,11 @@ class PublicationAcceptance(unittest.TestCase):
                         self.assertFalse(list(target.parent.iterdir()))
                     self.assertTrue(path.read_bytes() == data)
                 self.assertFalse(target.parent.exists())
-                pairs += len(host.samples)
-                aliases += len(host.covered_aliases)
+        self.assertEqual((pairs, aliases), (1056, 102))
+        if capabilities == {Capability.RENDER_ONLY}:
+            self.assertEqual(counts, {Verdict.UNSUPPORTED: 11})
+        require_controlled(capabilities)
         print("TOTAL", counts, repeated, qualified)
         self.assertEqual(qualified, {Verdict.REVIEW: 3, Verdict.READY: 8})
         self.assertEqual(repeated, {Verdict.REVIEW: 5, Verdict.READY: 6})
         self.assertEqual(counts, {Verdict.REVIEW: 7, Verdict.READY: 4})
-        self.assertEqual((pairs, aliases), (1056, 102))

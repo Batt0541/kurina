@@ -665,3 +665,14 @@ candidate and observed output digests, destination, staging byte count,
 method, installation acknowledgement, verification and recovery state.
 Only PUBLISHED signals completion. The record stays in memory. There is
 no sidecar, logging of subtitle content or persistent transaction journal.
+
+### Phase 3F.1 provider-aware acceptance
+
+Linux/fontconfig supplies the authoritative controlled historical evidence.
+CoreText supports host rendering. During fresh controlled validation,
+`controlled_render._trace` rejects the provider with "Unverified font provider".
+The controlled result is BLOCKED. After checking host samples and controlled
+identity, `evaluate_publication_readiness` returns UNSUPPORTED at the provider
+check, before authority and REVIEW reasons such as `missing_glyph` are evaluated.
+The writer refuses this assessment. Native filesystem compatibility can be
+tested independently with synthetic READY evidence.

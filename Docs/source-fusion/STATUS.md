@@ -29,7 +29,7 @@ distinguishes prototype evidence from production readiness.
 | Phase 3E-R3 confirmed absence | EXPERIMENTAL, read-only. Eight READY and three REVIEW for sampled transformation preservation. French Forced in episodes 12 and 13 retains F1 UNKNOWN. Historical authored-font equivalence UNVERIFIED. |
 | Phase 3E-R4 Bleach 01 English | Read-only diagnostics. Both English documents retain REVIEW for distinct Candara inputs and unresolved glyphs under substitution. French Full retains its independent provenance issue. Eight READY, three REVIEW. Authored appearance UNVERIFIED. |
 | Phase 3E-R5 Bleach 01 French Full | Strong revision lineage, distinct from recovered track 5. Exact association still required. REVIEW, F1 PARTIAL. Eight READY and three REVIEW overall. Authored-font equivalence UNVERIFIED. |
-| Phase 3F guarded ASS publication | EXISTS — EXPERIMENTAL / ISOLATED. Linux validation passed. Native macOS publication validation remains OUTSTANDING. READY only, exact validated bytes, explicit destination and atomic no-clobber installation. Eight historical temporary publications and three refusals. No normal CLI, MKV or stable remux integration. |
+| Phase 3F guarded ASS publication | EXISTS — EXPERIMENTAL / ISOLATED. Linux validation passed. Native macOS writer unit tests passed. The revised CoreText acceptance run remains OUTSTANDING. A provider skip supplies no historical publication proof. READY only, exact validated bytes, explicit destination and atomic no-clobber installation. Eight historical temporary publications and three refusals. No normal CLI, MKV or stable remux integration. |
 | Fusion write path | NOT VALIDATED |
 
 See the [test matrix](TEST_MATRIX.md) for the provenance and limits of each result.

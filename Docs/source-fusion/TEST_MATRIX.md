@@ -508,3 +508,17 @@ directory for each document. The R3–R5 matrix above remains authoritative.
 Verify source and pack snapshots, no sidecars or staging remnants and removal
 of each temporary directory. Historical authored-font equivalence remains
 UNVERIFIED. This exercise provides no MKV, CLI or stable remux integration.
+
+### Phase 3F.1 native filesystem and controlled evidence
+
+Run `python -m unittest discover -s tests/source_fusion -p acceptance_publication.py -v`.
+The historical table above applies to Linux/fontconfig. On CoreText require
+all 11 host comparisons, 11 provider-specific UNSUPPORTED assessments and
+11 refusals without output before skipping the controlled historical assertions.
+Unknown or inconsistent providers and unexpected errors must fail.
+
+On both providers the same command independently runs the synthetic writer
+suite against temporary native files. It checks exact bytes and digests,
+source and link collisions, descriptor-relative staging, no-clobber races,
+fsync and cleanup. Passing this suite or skipping controlled isolation gives
+no new historical readiness or authored-font evidence.
