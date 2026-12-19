@@ -92,3 +92,15 @@ evidence generation or production batch integration. Linux/fontconfig
 remains authoritative for the 8 READY and 3 REVIEW historical baseline.
 CoreText fails closed for fresh isolation. Native macOS Phase 3H validation
 is outstanding. Historical authored-font equivalence remains UNVERIFIED.
+
+## Phase 3I — experimental evidence collection
+
+Manual single-document inspection and explicit private JSON generation exist.
+The collector reads standalone ASS and trusted MKVToolNix extraction packs,
+with optional read-only hashing of the original MKV. No live extraction,
+global font installation, ASS publication, automatic chaining, stable menu,
+Remux, MKV output, batch or background integration. Phase 3H consumes the
+unchanged source-fusion-input-v1 transport with an independent pin.
+Linux/fontconfig is authoritative for controlled historical collection.
+Fresh CoreText isolation remains unsupported. Native macOS collection
+validation is outstanding. Historical authored-font equivalence is UNVERIFIED.

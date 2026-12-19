@@ -8,38 +8,7 @@ import re
 
 from kurina.source_fusion.ass_document import parse_document
 from kurina.source_fusion.font_authority import Kind, Match, Provenance, State, match
-
-
-def _records(doc):
-    styles, events = [], []
-    for row in doc.records:
-        kind = row.identity.kind
-        if kind in ("style", "dialogue", "comment"):
-            if not row.values:
-                raise ValueError("Malformed subtitle record")
-            raw = row.raw.decode(doc.encoding).rstrip("\r\n")
-            (styles if kind == "style" else events).append((row.columns, raw))
-        elif kind == "opaque" and row.section in ("events", "v4+ styles"):
-            raise ValueError("Unrecognised record in subtitle association")
-    if not styles or not events:
-        raise ValueError("Missing styles or events")
-    return styles, events
-
-
-def association(doc, extracted):
-    styles, events = _records(doc)
-    other_styles, other_events = _records(extracted)
-    if styles != other_styles:
-        raise ValueError("Style sequence differs")
-    order = "exact"
-    if events != other_events:
-        # Only the two intact blocks may switch places. Never sort or deduplicate.
-        dialogue = [r for r in events if r[1].startswith("Dialogue:")]
-        comments = [r for r in events if r[1].startswith("Comment:")]
-        if events != dialogue + comments or other_events != comments + dialogue:
-            raise ValueError("Dialogue or Comment sequence differs")
-        order = "intact trailing Comment block moved before Dialogue"
-    return len(styles), len(events), order
+from kurina.source_fusion.collection_pack import association
 
 
 def _checksums(path):

@@ -557,3 +557,23 @@ and 3 pre-writer REVIEW refusals. Check directory cleanup and immutable
 source, evidence and font inventories. On CoreText require UNSUPPORTED
 for fresh controlled inputs in both modes before the historical capability
 skip. Independent synthetic CLI and native writer tests remain required.
+
+### Phase 3I — evidence collection
+
+Run `python -m pytest tests/source_fusion/test_collector.py`. Check standalone
+collection, provider capabilities, explicit association and related revisions,
+inventory and duplicate provenance, stale inputs, cross-process determinism,
+bounded stdin rendering, no ASS staging, private JSON installation, races,
+pin verification and Phase 3H consumption. The real controlled test requires
+FFmpeg with libass, fontconfig and the DejaVu Sans control font.
+
+Run `python -m unittest discover -s tests/source_fusion -p acceptance_collector.py`
+with the same historical subtitle fixtures and KURINA_FONT_ROOT as Phase 3F.
+Use real directories without symlink components. Supply the existing peer
+order and focus lines and the exact trusted extraction mappings. Mark only
+Bleach 01 French Full as related. Require 11 fresh private bundles, 11 pins
+verified from disk and 11 separate CLI dry runs. Linux expects all eight
+Bleach 12/13 READY and all three Bleach 01 REVIEW. CoreText checks unsupported
+dry runs before skipping controlled assertions. Require no ASS writer calls,
+no retained bundles and unchanged source and pack snapshots. The independent
+Phase 3H publication harness continues to own temporary publication checks.

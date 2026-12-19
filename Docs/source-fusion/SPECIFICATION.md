@@ -786,3 +786,105 @@ go to stderr. No dialogue, renderer traces or font paths are printed.
 | 7 | Operational failure, including unsafe or unreadable inputs |
 | 8 | RECOVERY_REQUIRED. Inspect destination before retrying |
 | 64 | Usage or malformed input |
+
+## Phase 3I — private evidence collector
+
+`collector.collect(Request(...))` collects one source. The frozen request
+contains a Track (ASS path, unique label and language), episode, Full or
+Forced role, optional same-episode peer Tracks, focus line numbers, trusted
+Pack, optional original container and optional JSON output. Pairing and
+episode identity are supplied by the collector operator. No timeline or
+episode inference takes place.
+
+Inspect a standalone ASS in memory:
+
+```sh
+python -m kurina.source_fusion.collector_cli source.ass --episode E12 --language en --json
+```
+
+With a trusted extraction, request a new private JSON file explicitly:
+
+```sh
+python -m kurina.source_fusion.collector_cli source.ass \
+  --episode E12 --label EnglishFull --language en --role Full \
+  --trusted-pack pack --track-id 4 --extracted pack/extracted-subtitles/track.ass \
+  --peer other.ass FrenchFull fr --focus 170 --output private/evidence.json
+```
+
+Use the actual metadata ID and extraction for the source. Repeat `--peer`
+and `--focus` as needed, preserving peer order. Omit both when unavailable.
+`--container original.mkv` optionally streams the MKV for SHA-256 checks
+before and after collection. With a pack the digest must match its recorded
+source. A digest alone establishes no association. No live MKV extraction
+or inspection of tracks inside the original is performed.
+
+### Trust and collection
+
+Supply a trusted extraction as a unit, including its track-to-file mapping.
+The pack root contains `mkvmerge-identification.json`, `source-mkv.sha256`,
+`attachments.sha256` and `attachments/NNN_original-name.ttf` (zero-padded
+attachment ID, also OTF/TTC/OTC). Only complete font-only inventories are
+supported. The explicit extraction path identifies the subtitle from that
+track. Check the provenance of these inputs independently. Consistent
+metadata and checksums alone cannot authenticate a fabricated archive.
+
+The collector verifies the selected ASS ID, language, forced status and
+extracted style, Dialogue and Comment records using the historical association
+rule. Only the previously accepted intact Comment block relocation is
+allowed. This is record association, not raw byte equality. Use `--related`
+for a known related revision. It keeps the extraction digest in provenance
+notes and leaves track and extraction scope unassociated. No filename or
+similarity threshold grants exact-track authority.
+
+The collector checks attachment IDs, UIDs, sizes and checksums and retains
+duplicate binaries under distinct attachment identities. Temporary verified
+font copies and fontconfig caches use private automatically cleaned workspaces.
+Use a private system temporary location outside the source tree. No global
+fonts are installed. During collection only, FFmpeg consumes ASS via stdin
+with bounded process I/O and timeouts. No candidate ASS file is created.
+Other renderer calls keep the Phase 3D file adapter.
+
+Phase 2, 3B and 3C build the source-bound analysis, plan and in-memory
+candidate. Host RGB evidence records the renderer version, executable
+digest, collector version, libass and provider. The existing model retains
+transformation and sampling versions. Linux/fontconfig controlled runs
+use independent private font environments and repeat observations for the
+existing fallback and glyph checks. CoreText supplies host evidence only.
+No controlled proof is fabricated. The Phase 3E evaluator performs its
+normal internal replay. The collector serializes the original evidence and
+receipt once and never substitutes replayed bytes.
+
+### Result and manual handoff
+
+The frozen source-fusion-collection-v1 result retains private bytes and the
+source-fusion-input-v1 bundle outside the printable summary. `--json` prints
+the summary only. COMPLETE describes collected evidence with a rechecked
+container. MISSING_OPTIONAL indicates an archived pack without that MKV.
+PARTIAL includes related revisions or incomplete isolated comparisons.
+MISSING_REQUIRED covers absent controlled evidence on fontconfig.
+PROVIDER_UNSUPPORTED indicates an unsupported isolation provider. These
+labels describe collection, independently of publication-v4 readiness.
+Invalid inputs or failed host collection stop without issuing a new pin.
+
+An output must be a new .json path in an owner-managed directory. The
+collector stages privately (0600), syncs, checks SHA-256, installs by
+same-directory no-replace hard link, removes staging, syncs the directory
+and reopens the installed file for SHA-256 verification. Inspect any installed
+file after an I/O failure. No automatic overwrite, rollback or retry.
+Collection exits 0 for successful inspection or writing even on REVIEW,
+BLOCKED or UNSUPPORTED. Argument errors exit 2, collisions 6, I/O or tool
+errors 7 and invalid collection inputs 64.
+
+Keep this sensitive bundle private. Retain the reported lowercase SHA-256
+independently through a trusted channel. It identifies exact serialized bytes,
+without authenticating the supplier. Invoke Phase 3H separately:
+
+```sh
+python -m kurina.source_fusion.cli source.ass --evidence private/evidence.json \
+  --trusted-sha256 "$VALIDATOR_PIN" --json
+```
+
+A fresh collection can be compared against the retained pin to detect input,
+renderer or policy changes. Phase 3H does not probe local tools on import.
+No publication, automatic chaining, normal menu, Remux, batch or MKV output
+is part of collection.

@@ -9,6 +9,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+from . import collection_stream
+
 
 def _excerpt(log):
     lines = [line.strip() for line in log.splitlines() if line.strip()]
@@ -18,6 +20,8 @@ def _excerpt(log):
 
 
 def _run(args, env, *, cwd=None, timeout=10):
+    if collection_stream.active.get():
+        return collection_stream.run(args, env, timeout)
     child = env.copy()
     child.pop("FFREPORT", None)
     try:
@@ -71,16 +75,21 @@ def version(binary, env):
 def render(binary, data, graph, canvas, env, *, timestamps=None):
     """Keep arbitrary directory names outside the filter grammar via child cwd."""
     timed = timestamps is not None
-    graph += ",subtitles=filename=input.ass" + (",showinfo" if timed else "")
+    streaming = collection_stream.active.get()
+    filename = r"'pipe\:0'" if streaming else "input.ass"
+    graph += ",subtitles=filename=" + filename + (",showinfo" if timed else "")
     mode = ["-fps_mode", "passthrough"] if timed else ["-frames:v", "1"]
     args = [binary, "-hide_banner", "-nostdin", "-nostats", "-f", "lavfi", "-i", graph,
             *mode, "-threads", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"]
-    with TemporaryDirectory(prefix="kurina-ass-") as directory:
-        with open(Path(directory) / "input.ass", "xb", opener=_private_file) as stream:
-            stream.write(data)
-        frames, log = _run(args, env, cwd=directory, timeout=45 if timed else 30)
     count = len(timestamps) if timed else 1
     size = canvas[0]*canvas[1]*3
+    if streaming:
+        frames, log = collection_stream.run(args, env, 45 if timed else 30, data, size * count)
+    else:
+        with TemporaryDirectory(prefix="kurina-ass-") as directory:
+            with open(Path(directory) / "input.ass", "xb", opener=_private_file) as stream:
+                stream.write(data)
+            frames, log = _run(args, env, cwd=directory, timeout=45 if timed else 30)
     if len(frames) != size*count:
         raise ValueError(f"FFmpeg frame count mismatch: expected {count} RGB frames "
                          f"({count*size} bytes), received {len(frames)} bytes. {_excerpt(log)}")

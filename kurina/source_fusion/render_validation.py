@@ -8,7 +8,7 @@ import os
 import re
 import subprocess
 
-from . import renderer_input
+from . import collection_stream, renderer_input
 from .ass import Track, parse_ass
 from .canonical_models import CanonicalPlan
 from .canonical_transform import CandidateTransform
@@ -187,9 +187,12 @@ def _families(track):
 
 def _inventory(env):
     try:
-        data = subprocess.run(["fc-list", "--format=%{file}\t%{index}\t%{family}\n"],
-                              capture_output=True, check=True, timeout=10, env=env).stdout.decode()
-    except (OSError, UnicodeError, subprocess.SubprocessError):
+        args = ["fc-list", "--format=%{file}\t%{index}\t%{family}\n"]
+        if collection_stream.active.get():
+            data = collection_stream.run(args, env, 10)[0].decode()
+        else:
+            data = subprocess.run(args, capture_output=True, check=True, timeout=10, env=env).stdout.decode()
+    except (OSError, ValueError, subprocess.SubprocessError):
         return {}
     return {(file, index): {n.casefold() for n in names.split(",")}
             for file, index, names in (row.split("\t") for row in data.splitlines() if row.count("\t") == 2)}
