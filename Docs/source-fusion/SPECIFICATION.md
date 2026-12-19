@@ -711,3 +711,78 @@ remains a nested ass-publication-v1 record. REFUSED, FAILED and
 RECOVERY_REQUIRED are distinct. Mutation is unknown if a failed attempt
 cannot establish whether staging occurred. Inspect the execution record
 before recovery. No automatic retry, batch, CLI, MKV or stable remux route exists.
+
+## Phase 3H — experimental manual CLI
+
+Run from the repository root. Supply one source, a private evidence bundle
+and its SHA-256 obtained independently from the trusted validator. Replace
+the example paths and digest variable with those supplied for that document.
+
+```sh
+python -m kurina.source_fusion.cli SOURCE.ass --evidence INPUT.json --trusted-sha256 "$VALIDATOR_PIN"
+python -m kurina.source_fusion.cli SOURCE.ass --evidence INPUT.json --trusted-sha256 "$VALIDATOR_PIN" --publish --destination OUTPUT.ass
+```
+
+The first command defaults to DRY_RUN. The second explicitly requests one
+standalone publication without prompting. Supply both action options or
+neither, once each. No force option, implicit output name, automatic
+evidence generation, recursion, settings, background work or batch. Stable
+menus, Remux and MKV handling have no route to this module.
+
+### Trusted input
+
+A trusted collector with an existing Phase 3E scope, evidence and separately
+retained receipt can prepare the private transport in memory:
+
+```python
+from hashlib import sha256
+from kurina.source_fusion.cli_evidence import Bundle, encode
+
+payload = encode(Bundle(scope, evidence, receipt))
+validator_pin = sha256(payload).hexdigest()
+```
+
+The collector supplies the exact payload privately as INPUT.json and delivers
+the lowercase digest via a trusted independent channel. The bundle contains
+sensitive subtitle and renderer evidence. Keep it out of Git. The pin checks
+integrity, not who authored the data. Never take a digest from an untrusted
+bundle or compute one on arrival to bypass the trust requirement. A standalone
+ASS, attachment pack or receipt alone is insufficient.
+
+The source-fusion-input-v1 JSON object has exactly schema, scope, evidence
+and receipt. Nested fields follow the fixed local Phase 3E models. Tuples use
+arrays, string enums use their values and bytes use Base64. Duplicate keys,
+unknown fields, malformed types and obsolete schemas are rejected. The loader
+checks the file digest before parsing, compares scope, source, candidate and
+the recalculated evidence fingerprint against the supplied publication-v4
+receipt, and never substitutes the recalculated receipt. Use direct paths
+without parent traversal or symlinks. Regular file limits are 256 MiB for
+the transport and 64 MiB for ASS reads. Relative paths start at the current
+working directory. Use a real absolute path for symlinked system directories.
+
+### Execution and reporting
+
+One Request goes to Phase 3G. Only READY with explicit PUBLISH reaches
+Phase 3F. That writer retains destination authority and no-clobber semantics.
+The CLI never renders, remuxes or calls the writer independently. Linux
+fontconfig remains authoritative for controlled historical reconstruction.
+Fresh CoreText isolation remains unsupported. Previously trusted evidence
+is evaluated under the existing gate without platform overrides.
+
+Add `--json` to either command for a single source-fusion-cli-v1 object on
+stdout. Human and JSON reports expose mode, digests, counts, verdict,
+reason codes, eligibility, attempted state and any execution outcome.
+Early stale inputs yield a shorter status report. Usage and file-open errors
+go to stderr. No dialogue, renderer traces or font paths are printed.
+
+| Exit | Meaning |
+|---|---|
+| 0 | Eligible dry run or verified publication |
+| 2 | REVIEW_REQUIRED |
+| 3 | BLOCKED |
+| 4 | STALE, including mismatched pins or obsolete schema |
+| 5 | UNSUPPORTED |
+| 6 | Writer REFUSED |
+| 7 | Operational failure, including unsafe or unreadable inputs |
+| 8 | RECOVERY_REQUIRED. Inspect destination before retrying |
+| 64 | Usage or malformed input |

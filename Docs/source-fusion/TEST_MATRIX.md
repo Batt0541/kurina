@@ -539,3 +539,21 @@ zero writer calls. Check source and evidence snapshots and directory cleanup.
 On CoreText verify UNSUPPORTED in both modes with no orchestrated write
 before the controlled historical skip. The independent native synthetic
 suite remains required. A provider skip establishes no historical authority.
+
+### Phase 3H — manual CLI
+
+Run `python -m pytest tests/source_fusion/test_cli.py` on both platforms.
+Exercise the module entry point, one request and gate evaluation, prior
+trusted synthetic evidence, all verdicts and exit codes, JSON and human
+privacy, explicit publication, link and collision refusal, source swaps,
+recovery, invalid bundles and independent digest checks. Verify ordinary
+startup, menu isolation and absence of shell and remux calls.
+
+The Phase 3F.1 publication command also passes each Phase 3G evidence set
+and its retained receipt through a temporary private JSON transport. Pin
+the bytes before writing the transport. On Linux/fontconfig expect 11 CLI
+dry runs with no writer calls, then 8 byte-exact temporary publications
+and 3 pre-writer REVIEW refusals. Check directory cleanup and immutable
+source, evidence and font inventories. On CoreText require UNSUPPORTED
+for fresh controlled inputs in both modes before the historical capability
+skip. Independent synthetic CLI and native writer tests remain required.

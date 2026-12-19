@@ -81,3 +81,14 @@ Linux/fontconfig supplies the controlled historical baseline (8 READY,
 Native Phase 3G acceptance is outstanding. Historical authored-font
 equivalence remains UNVERIFIED. No automatic, batch, CLI, MKV or stable
 pipeline integration exists.
+
+## Phase 3H — experimental manual CLI
+
+`python -m kurina.source_fusion.cli` adapts one externally pinned private
+evidence bundle and ASS to Phase 3G. DRY_RUN is the default. Explicit
+PUBLISH requires a destination and READY. Optional JSON reports use
+source-fusion-cli-v1. No normal menu, Remux, MKV, automatic invocation,
+evidence generation or production batch integration. Linux/fontconfig
+remains authoritative for the 8 READY and 3 REVIEW historical baseline.
+CoreText fails closed for fresh isolation. Native macOS Phase 3H validation
+is outstanding. Historical authored-font equivalence remains UNVERIFIED.

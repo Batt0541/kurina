@@ -1,6 +1,8 @@
-"""Private in-memory gate evaluation. Only prior validators invoke FFmpeg."""
+"""Private gate, orchestrator and manual adapter checks with temporary destinations."""
 from collections import Counter
+from contextlib import redirect_stdout
 from dataclasses import replace
+from io import StringIO
 from itertools import groupby
 from hashlib import sha256
 import json
@@ -10,7 +12,7 @@ import unittest
 from unittest.mock import patch
 from tempfile import TemporaryDirectory
 
-from kurina.source_fusion import orchestrator as flow
+from kurina.source_fusion import cli, cli_evidence, orchestrator as flow
 from kurina.source_fusion.publish import Status, publish_candidate
 
 from kurina.source_fusion import controlled_render, render_validation
@@ -101,6 +103,37 @@ class PublicationAcceptance(unittest.TestCase):
                 self.assertEqual(run.status, dry.status)
             print("3G", dry.status.value, run.status.value, flush=True)
         self.assertFalse(target.parent.exists())
+
+        self.check_cli(path, evidence, receipt, decision)
+
+    def check_cli(self, path, evidence, receipt, decision):
+        bundle = cli_evidence.Bundle(evidence.scope, evidence, receipt)
+        raw = cli_evidence.encode(bundle)
+        pin = sha256(raw).hexdigest()
+        with TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            private = root / "input.json"
+            private.write_bytes(raw)
+            target = root / "manual.ass"
+            args = [str(path), "--evidence", str(private), "--trusted-sha256", pin, "--json"]
+            for publish in (False, True):
+                extra = ["--publish", "--destination", str(target)] if publish else []
+                with redirect_stdout(StringIO()) as out, patch.object(
+                        flow.publish, "publish_candidate", wraps=publish_candidate) as writer:
+                    code = cli.main(args + extra)
+                report = json.loads(out.getvalue())
+                self.assertEqual(report["readiness"], decision.verdict.value)
+                self.assertEqual(code, {Verdict.READY: 0, Verdict.REVIEW: 2,
+                                        Verdict.UNSUPPORTED: 5}[decision.verdict])
+                expected = publish and decision.verdict is Verdict.READY
+                self.assertEqual(report["attempted"], expected)
+                self.assertEqual(writer.call_count, int(expected))
+                if expected:
+                    self.assertTrue(target.read_bytes() == evidence.transformation.candidate)
+                self.assertEqual(set(root.iterdir()), {private, target} if expected else {private})
+                print("3H", report["mode"], report["status"], flush=True)
+            self.assertTrue(private.read_bytes() == raw)
+        self.assertFalse(root.exists())
 
     def test_corpus(self):
         base = Path(os.environ.get("KURINA_FONT_ROOT", ROOT.parent / "Font_Authority"))
