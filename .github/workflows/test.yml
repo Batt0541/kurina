@@ -21,3 +21,66 @@ jobs:
           python-version: '3.12'
       - name: Validate source and run all tests
         run: bash scripts/release.sh --check
+
+  validate-macos-arm64:
+    name: Validate macOS (Apple Silicon)
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify native Apple Silicon and install MKVToolNix
+        id: tooling
+        run: |
+          test "$(uname -m)" = arm64
+          python3 -c 'import platform; assert platform.machine() == "arm64", platform.machine()'
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install mkvtoolnix
+          mkvmerge --version
+          mkvextract --version
+      - name: Validate source and run all tests
+        run: bash scripts/release.sh --check
+      - name: Smoke-test native MKV subtitle inspection and extraction
+        if: "!cancelled() && steps.tooling.outcome == 'success'"
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          import tempfile
+
+          from kurina.source_fusion import container_extract, container_inspect
+
+          with tempfile.TemporaryDirectory() as tmp:
+              root = Path(tmp).resolve()
+              source = root / "synthetic.ass"
+              movie = root / "synthetic.mkv"
+              oracle = root / "oracle.ass"
+              source.write_text(
+                  "[Script Info]\nScriptType: v4.00+\n"
+                  "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+                  "Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,Kurina CI synthetic subtitle\n",
+                  encoding="utf-8",
+              )
+              subprocess.run(
+                  ["mkvmerge", "-q", "-o", str(movie), "--language", "0:eng", str(source)],
+                  check=True, timeout=30,
+              )
+              before = container_inspect.snapshot(movie)
+              info = container_inspect.inspect(movie)
+              assert len(info.tracks) == 1, info.tracks
+              track = info.tracks[0]
+              assert track.type == "subtitles" and track.codec_id == "S_TEXT/ASS", track
+              subprocess.run(
+                  ["mkvextract", str(movie), "tracks", f"{track.id}:{oracle}"],
+                  check=True, timeout=30,
+              )
+              with container_extract.extract(info, track.id, uid=track.uid) as result:
+                  observed = result.subtitle.read_bytes()
+                  assert b"Kurina CI synthetic subtitle" in observed
+                  assert observed == oracle.read_bytes(), "Extracted bytes differ from MKVToolNix oracle"
+              assert container_inspect.snapshot(movie) == before, "Synthetic source changed"
+          print("Native MKV subtitle inspection and extraction passed")
+          PY
