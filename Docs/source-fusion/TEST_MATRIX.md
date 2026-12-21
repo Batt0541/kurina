@@ -592,3 +592,21 @@ Phase 3H publication harness continues to own temporary publication checks.
 - Keep the 11 archived cases separate. Historical live acceptance requires
   original containers and independent track identification. Native macOS must
   verify extraction and inventory while controlled CoreText proof stays unsupported.
+
+## Phase 3K — Trusted live execution
+
+Run `python -m pytest tests/source_fusion/test_live_run.py -q`.
+
+- Chain tests exercise explicit selection, identity pins, external and related
+  ASS, stale inputs, changed tools, tampered evidence, candidate drift, all
+  readiness outcomes, writer refusal, destination races, recovery and cleanup.
+- CLI tests cover usage, exit codes, privacy and deterministic reports. Private
+  export must round-trip through the unchanged Phase 3H manual command.
+- Linux acceptance creates a disposable video MKV with ASS and DejaVu Sans.
+  Real MKVToolNix, FFmpeg and fontconfig must produce READY, stable dry-run
+  and publish pins, exact installed bytes and an unchanged source.
+- The renderer-independent case uses real MKVToolNix and a simulated CoreText
+  host result without fontconfig. Require UNSUPPORTED and zero writer calls.
+  This does not establish native CoreText rendering equivalence.
+- Keep archived acceptance independent. Bleach 12/13 remain READY and all
+  three Bleach 01 documents remain REVIEW. No stable remux calls are allowed.

@@ -936,3 +936,63 @@ command stdout (4 KiB for version), 4 MiB stderr and 10/60/180 seconds per
 version/inspection/extraction command. POSIX children have file-size limits
 during inspection and extraction, plus a 2 GiB address-space limit on Linux.
 Existing collection, input, CLI, orchestrator, readiness and writer schemas remain unchanged.
+
+## Phase 3K — Trusted live execution
+
+This experimental command composes the Phase 3J, 3I, 3G and 3F APIs for one
+explicitly selected ASS track. It supersedes the manual handoff requirement
+only for the new entry point. The collector itself never starts a live run.
+
+```sh
+python -m kurina.source_fusion.container_inspect episode.mkv --json
+python -m kurina.source_fusion.live_cli episode.mkv --track-id 4 --episode E12 --language en --role Full
+```
+
+Choose the MKVToolNix ID from inspection. Supply `--container-sha256` and
+`--track-uid` to enforce a previous identification. Language, title and flags
+cannot select a track. The collector also accepts a logical `--label`, repeated
+`--peer ASS LABEL LANGUAGE` and `--focus LINE`. An optional `--external ASS`
+must match the extraction exactly unless `--related` explicitly withholds
+track authority. There is no live-to-archive retry.
+
+The default DRY_RUN keeps the candidate in memory. Add both `--publish` and
+`--destination private/new.ass` to request publication. Only READY can reach
+the Phase 3F no-replace writer. Use a private, owner-managed directory.
+A separate `--evidence-output private/new.json` explicitly retains the private
+canonical bundle through atomic no-replace installation. Export happens before
+orchestration and can remain even if publication fails. It contains sensitive
+subtitle evidence. Save the reported pin independently for audit. The original
+Phase 3H command remains supported with matching source bytes.
+
+```sh
+python -m kurina.source_fusion.cli exact.ass --evidence private/new.json --trusted-sha256 "$PIN"
+```
+
+The runner holds the private extraction open and decodes canonical
+`source-fusion-input-v1` bytes using the collector's SHA-256 pin and Phase 3H
+receipt and schema checks. It compares both evidence representations with
+those bytes at handoff. Phase 3G reconstructs and checks the candidate once
+against that evidence, evaluates readiness and supplies the same bytes and
+assessment to the unchanged guarded writer. The live checks cover source and
+attachment digests, peers, renderer binary, MKVToolNix identities and the
+original container digest and filesystem identity. They run before readiness,
+before invoking the writer and after the attempt. Full container rehashing
+can be expensive on large media.
+
+Keep the MKV unchanged during the run. A detected change stops publication.
+The MKV and destination are independent filesystem objects. A change first
+detected after installation cannot be rolled back safely. RECOVERY_REQUIRED
+preserves the execution record and requires inspection before retrying. The
+runner never deletes an installed destination. Private extraction and rendering
+workspaces are scoped to the operation.
+
+Use `--json` for a `source-fusion-live-run-v1` summary with identity, evidence
+pin, readiness, candidate digest and writer outcome when available. It excludes
+raw evidence and temporary paths. Exit codes are 0 for READY_DRY_RUN or
+PUBLISHED, 2 REVIEW_REQUIRED, 3 BLOCKED, 4 STALE_EVIDENCE, 5 UNSUPPORTED,
+6 REFUSED, 7 FAILED, 8 RECOVERY_REQUIRED and 64 for usage errors.
+
+Linux/fontconfig can supply controlled READY evidence. CoreText still permits
+descriptor-bound inspection and extraction but cannot supply fresh controlled
+authority. No automatic selection, background work, batch execution, normal
+menu integration, remux or MKV writing is part of this command.

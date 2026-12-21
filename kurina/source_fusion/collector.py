@@ -1,5 +1,6 @@
 """One private Source Fusion evidence snapshot. No orchestration or publication."""
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
 import os
@@ -140,7 +141,12 @@ def collect(request: Request | LiveRequest) -> Result:
     return _collect(request)
 
 
-def _live(request):
+@contextmanager
+def live_collection(request: LiveRequest):
+    """Keep the original private extraction alive for a single trusted consumer."""
+    if request.output is not None:
+        raise ValueError("Export only after verifying the bundle")
+
     if request.related and request.external is None:
         raise container_inspect.ContainerError("related_requires_external_ass")
     info = container_inspect.inspect(request.container)
@@ -157,7 +163,15 @@ def _live(request):
             raise container_inspect.ContainerError("track_flag_mismatch")
         source = Track(request.external or live.subtitle, request.label, request.language or language)
         inner = Request(source, request.episode, role, request.peers, request.focus)
-        result = _collect(inner, live, request.related)
+        with streaming():
+            result = _collect(inner, live, request.related)
+        container_inspect.check(info.path, info.identity)
+        yield live, source.path, result
+
+
+def _live(request):
+    with live_collection(replace(request, output=None)) as (live, _, result):
+        info = live.inspection
     # Do not release a bundle until all source checks and private cleanup succeeded.
     container_inspect.check(info.path, info.identity)
     if request.output is not None:

@@ -97,7 +97,13 @@ def _read(path: Path, limit: int) -> bytes:
 
 
 def load(path: Path, pin: str) -> Bundle:
-    raw = _read(path, 256 * 1024 * 1024)
+    return decode(_read(path, 256 * 1024 * 1024), pin)
+
+
+def decode(raw: bytes, pin: str) -> Bundle:
+    """Apply the same trust boundary to in-memory and file transports."""
+    if type(raw) is not bytes or len(raw) > 256 << 20:
+        raise ValueError("Invalid bundle payload")
     if sha256(raw).hexdigest() != pin:
         raise Stale("Untrusted bundle digest")
     bundle = _decode(Bundle, json.loads(raw.decode("utf-8"), object_pairs_hook=_unique))

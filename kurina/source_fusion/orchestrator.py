@@ -86,6 +86,11 @@ _DOMAIN = {
 
 
 def run_source_fusion(request: Request) -> Report:
+    return _run(request)
+
+
+def _run(request: Request, *, checkpoint=None) -> Report:
+    """A live caller may add freshness checks, never override a gate."""
     if not isinstance(request, Request) or not isinstance(request.mode, Mode):
         return Report(None, Status.FAILED, "invalid_request")
     report = Report(request.mode, Status.FAILED, "invalid_request")
@@ -130,6 +135,8 @@ def run_source_fusion(request: Request) -> Report:
         # Never replace the trusted bundle or mint a receipt from current inputs.
         if request.source.read_bytes() != raw:
             return replace(report, status=Status.STALE, reason="source_changed")
+        if checkpoint is not None:
+            checkpoint()
         decision = publication.evaluate_publication_readiness(
             raw, candidate, request.scope, evidence, request.receipt)
         if (decision.source_digest != digest or decision.candidate_digest != pin
@@ -147,6 +154,8 @@ def run_source_fusion(request: Request) -> Report:
     except (ValueError, TypeError, AttributeError, KeyError, IndexError, OverflowError):
         return replace(report, reason="invalid_input")
 
+    if checkpoint is not None:
+        checkpoint(ready=True)
     report = replace(report, attempted=True)
     try:
         execution = publish.publish_candidate(request.source, candidate, decision,

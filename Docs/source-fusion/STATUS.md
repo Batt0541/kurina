@@ -111,6 +111,19 @@ Manual inspection, explicit subtitle and attachment extraction, live collector
 input and separate Phase 3H dry-run consumption exist. Linux synthetic live
 acceptance passed. Original historical MKVs were unavailable. Archived evidence
 remains 8 READY and 3 REVIEW. Historical authored-font equivalence remains
-UNVERIFIED. Native macOS live validation is outstanding. CoreText cannot
+UNVERIFIED. Native macOS inspection and extraction passed after 3J.1. CoreText cannot
 establish controlled isolation. Stable remux, MKV injection, automatic selection,
 publication from collection, background and batch execution remain outside this path.
+
+## Phase 3K — Experimental manual live chain
+
+The standalone live runner exists. DRY_RUN is the default. ASS publication
+requires explicit intent, an explicit destination and READY. Optional private
+evidence export and the separate Phase 3H route remain supported. Stable
+Kurina and remux remain isolated.
+
+Phase 3K Linux synthetic dry-run and exact-byte publication passed.
+The simulated CoreText gate refuses fresh controlled
+publication. Native Phase 3K execution has not been verified here.
+Historical live MKVs remain unavailable. Archived readiness remains 8 READY
+and 3 REVIEW. Historical authored-font equivalence remains UNVERIFIED.
