@@ -60,5 +60,8 @@ Identity resolution phases 3A–3C are checkpointed. Multiple season and release
 groups can contribute episode identities. Missing provider titles are reported
 for the affected selections. See the [audit](Docs/IDENTITY_AUDIT_v0.8.3.md)
 and [test matrix](Docs/TEST%20PLAN.md). Semantic track review
-(3D–3F) is under review. Unresolved tracks can block remux until confirmed.
-Naming refinements and end-to-end integrity work remain pending.
+(3D–3F) is checkpointed. Presentation and selection integrity (3G–3H)
+are under review. A titled season folder can carry a repeated season prefix
+without changing episode identity. Final integrity checks the original
+selection, including files outside Assessment Fix. Unknown streams require
+a decision even when every queued operation succeeded.

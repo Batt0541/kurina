@@ -370,7 +370,7 @@ The first milestone is under review.
   Reconcile each file and track against verified results, explicit exclusions,
   outstanding review and failures. Preserve current remux safety boundaries.
 
-## v0.8.3 semantic track selection, 3D–3F under review
+## v0.8.3 semantic track selection, 3D–3F checkpointed
 
 Each EpisodePlan indexes observed audio and subtitle streams by local ID.
 TrackIdentity retains the original Track (codec, channels, title, raw tags
@@ -383,8 +383,9 @@ Classification accounts for retained tracks, unresolved evidence, candidates
 awaiting a choice and policy exclusions. An explicit choice updates the same
 roles, exclusions and review reasons used by the remux planner. The
 `track_dispositions` property derives the current state from those decisions.
-Phase 3H can reconcile this view with original selections and verified output.
-It does not establish a new batch verdict.
+Phase 3H reconciles these dispositions against the discovery inventory
+and installed output. The remux command, validation and execution functions
+remain unchanged.
 
 A scope signature includes language, region, role, flags, codec, channels and
 lineage. A unique audio family may bridge contributor or master-year variants.
@@ -395,3 +396,24 @@ ordinal masked. A confirmed series preference uses the existing Kurina.db
 user-decision keys and a stricter, order-independent set of variant signatures.
 A changed set, missing signature or ambiguous match cannot replay that choice
 on classified plans. Explicit subtitle variant restrictions remain separate.
+
+## v0.8.3 presentation and integrity (3G–3H, under review)
+
+`application.presentation` projects raw season and episode labels into an
+inspectable prefix, display title and portable filename component. The
+output planner supplies season context only for a matching titled folder.
+This projection never edits the provider cache or identity keys.
+
+`application.integrity.Selection` snapshots the discovery scope before
+filtering. Each original path seeds a deterministic observation ID carried
+by the plan across rebuilds and output renames. This is a selection-local
+key, not a content fingerprint. Assessment Fix keeps the same inventory
+even when only a subset needs work. The processing manifest records the ID,
+stream dispositions and reasons for omissions.
+
+Reconciliation compares the initial audio/subtitle IDs with current
+TrackIdentity decisions and checks for missing or duplicate assignments.
+The runtime reopens installed outputs, checks the existing validation
+contract and compares ordered codecs and channel counts. Already-compliant
+items also need readback. The report separates queue execution from verified
+coverage and lists per-season totals, file outcomes and stream decisions.

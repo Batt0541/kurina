@@ -102,6 +102,10 @@ class EpisodePlan:
     track_identities: Dict[int, TrackIdentity] = field(default_factory=dict, repr=False)
     excluded_ids: set[int] = field(default_factory=set, repr=False)
 
+    observation_id: str = ""
+    exclusion_reasons: Dict[int, str] = field(default_factory=dict)
+    superseded_by: Dict[int, int] = field(default_factory=dict)
+
     @property
     def track_dispositions(self) -> Dict[int, str]:
         """Derived from live plan decisions so subsequent choices cannot go stale."""
@@ -111,7 +115,8 @@ class EpisodePlan:
         return {i: ("retain" if i in selected else
                     "eligible" if i in pending else
                     "explicitly excluded" if i in self.excluded_ids else
-                    "policy excluded" if i in dropped else "unresolved")
+                    "superseded" if i in dropped and i in self.superseded_by else
+                    "policy excluded" if i in dropped and i in self.exclusion_reasons else "unresolved")
                 for i in self.track_identities}
 
     @property

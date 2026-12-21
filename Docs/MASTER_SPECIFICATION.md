@@ -1125,7 +1125,7 @@ only dependent claims. A series match needs identity evidence. Episode counts
 can corroborate it. Preserve provider identity separately from presentation.
 An unavailable translation requires attention only when that title is needed.
 
-### Track decisions, 3D–3F under review
+### Track decisions, 3D–3F checkpointed
 
 Keep language, region, role and source lineage distinct. Unknown content is
 not unwanted. Prefer explicit IETF evidence, then Matroska metadata and
@@ -1139,9 +1139,29 @@ exclusions or cancellation. Required roles stay protected. Limit reuse to
 the chosen episode, season, release cohort or batch with compatible semantic
 signatures. Persistent choices require opt-in and compatible candidates.
 
-### Remaining requirements for 3G–3H
+### Presentation and original selection, 3G–3H
 
 Derive episode presentation independently of season labels.
 Account for every originally selected file and track through Assessment, Fix
 and final verification, including explicit user exclusions. Success requires
 evidence against that original scope.
+
+Keep provider facts and identity intact. Remove a repeated season label
+only when the titled folder carries that context, a complete multi-word
+prefix matches across safe punctuation, case and spacing differences,
+and meaningful episode text remains after a delimiter. Sanitise last.
+Missing presentation evidence affects only the selected item's naming.
+
+Count selected files, without inferring gaps in the rest of the series.
+Each must be verified after processing, verified as already compliant,
+explicitly excluded with a reason, unresolved, blocked, deferred or failed.
+Reconcile every observed audio and subtitle stream as retained, deliberately
+excluded by user or confirmed policy, superseded by a proven preferred
+equivalent, or outstanding. A full profile or uncertain metadata never
+authorises a drop.
+
+SUCCESS requires complete intentional accounting. SUCCESS WITH KNOWN
+LIMITATIONS allows a genuinely absent preference. Unresolved content,
+deferred work and blockers require REVIEW REQUIRED / PARTIAL. Execution
+or output verification failure means FAILED. A smaller successful Fix
+queue cannot change the denominator.

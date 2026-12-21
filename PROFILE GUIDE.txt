@@ -151,3 +151,15 @@ release cohort or batch decision follows compatible streams across changing
 track IDs. A partial candidate applies only where it matches. Cancel leaves
 the question open. Confirm an unknown track only in an appropriate vacant
 profile role. Saving a series choice requires separate confirmation.
+
+A titled season folder can carry the season label once. Kurina shortens
+only an episode title with that complete repeated prefix and a usable suffix.
+Provider titles stay intact.
+
+Final integrity covers the original selection, including files outside the
+Fix queue. Confirm unknown streams or explicitly exclude optional content
+at the intended scope. A full role list does not discard extra tracks.
+Set exclude_commentary to true in audio or subtitles only to omit confirmed
+commentary. Regional preferences may supersede proven same-role alternatives.
+A genuinely absent preference can yield success with known limitations.
+Unresolved source tracks still require review.

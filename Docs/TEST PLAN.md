@@ -368,7 +368,7 @@ Original-media and live-provider acceptance remain outstanding. Track semantics,
 regional choices, title-prefix safety and original-selection verification require
 separate regression gates in 3D–3H.
 
-## v0.8.3 semantic track matrix, 3D–3F under review
+## v0.8.3 semantic track matrix, 3D–3F checkpointed
 
 Run `python -m pytest tests/test_track_resolution.py` and the full release
 check. All inputs are synthetic Matroska metadata. Density probes are mocked.
@@ -384,5 +384,27 @@ check. All inputs are synthetic Matroska metadata. Density probes are mocked.
 | Kurina.db | Require confirmation and reject changed candidate sets. Family alone cannot settle different regions. |
 
 Real-media remux, actual font attachment verification and native macOS
-interaction remain separate acceptance work. Presentation and original
-selection integrity remain deferred to 3G and 3H.
+interaction remain separate acceptance work.
+
+## 3G–3H synthetic regression matrix
+
+Run `python -m pytest tests/test_selection_integrity.py` with the earlier
+identity and track suites. The output probes use synthetic metadata.
+
+- Saint Seiya S04E02 retains the titled season folder and uses Lamentation
+  Triad. Check punctuation, cache stability, generic folders, partial matches,
+  legitimate colon and hyphen titles and final filename sanitisation.
+- Verify 13 + 12 + 6 selected episodes. Compare 31 verified, 30 verified with
+  one authorised exclusion, 30 with one unresolved and 13 successful Fix
+  operations with 18 unidentified files. Only the first two can complete.
+- Confirm 13 unknown ASS tracks block success until a scoped French full
+  decision preserves each stream in the command. Test a filled role,
+  commentary policy, an explicit exclusion and genuinely absent preferences.
+- Check ten Ghost in the Shell selections with an untranslated Special and
+  then a missing selected title. Check ten Cyberpunk pairs with explicit
+  Spanish regions and ask when the region remains uncertain.
+- Reverse discovery and track order. Reject lost tracks, duplicate claims,
+  missing attachments, codec drift and failed readback of compliant media.
+
+Before release, verify actual streams, attachments, playback, managed
+destinations and Assessment Fix on representative media and native macOS.

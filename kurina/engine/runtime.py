@@ -59,6 +59,8 @@ from kurina.application.media_identity import (
     MediaKindInference,
     build_media_kind_inference as _app_build_media_kind_inference,
 )
+from kurina.application.integrity import Selection, reconcile, regional_equivalents, track_account
+from kurina.application.presentation import episode_presentation
 from kurina.application import track_identity as semantic
 from kurina.application.provider_scope import corroborates_selection, index_order, presentation_title
 from kurina.application.series import (
@@ -2104,7 +2106,7 @@ def _meaningful_season_name(value: object, season_number: int) -> str:
     }
     if folded in generic:
         return ""
-    return clean_filename_title(name)
+    return name
 
 
 def season_name_for_output(profile: dict, season_number: int) -> str:
@@ -2162,7 +2164,7 @@ def _season_number_from_folder_name(name: str) -> Optional[int]:
         return None
 
 
-def season_folder_for_output(output_root: Path, profile: dict, season_number: int) -> str:
+def season_folder_for_output(output_root: Path, profile: dict, season_number: int, *, season_title=None) -> str:
     """Return a stable additive destination folder for one TVDB season.
 
     Once Kurina has created/used a season container, later partial batches reuse
@@ -2172,7 +2174,9 @@ def season_folder_for_output(output_root: Path, profile: dict, season_number: in
     """
     output_cfg = profile["output"]
     show = portable_filename_component(display_series_name(profile), fallback="Series")
-    season_name = portable_filename_component(season_name_for_output(profile, int(season_number)))
+    if season_title is None:
+        season_title = season_name_for_output(profile, int(season_number))
+    season_name = portable_filename_component(season_title)
     if season_name:
         desired = f"Season {int(season_number)} - {season_name}"
     else:
@@ -2213,9 +2217,13 @@ def render_output_path(output_root: Path, profile: dict, identity: EpisodeIdenti
     if identity.season is None or identity.episode is None:
         return None
     show = portable_filename_component(display_series_name(profile), fallback="Series")
-    season_folder = season_folder_for_output(output_root, profile, int(identity.season))
+    season_title = season_name_for_output(profile, identity.season)
+    season_folder = season_folder_for_output(output_root, profile, identity.season, season_title=season_title)
+    if season_folder != f"Season {identity.season} - {portable_filename_component(season_title)}":
+        # A pre-existing generic folder may lack the context a shorter title needs.
+        season_title = ""
     pattern = str(load_user_settings().get("filename_pattern") or DEFAULT_FILENAME_PATTERN)
-    title = clean_filename_title(identity.title) if identity.title else ""
+    title = episode_presentation(season_title, identity.title or "").filename_title
     if not title:
         pattern = pattern.replace(" - {title}", "").replace("{title}", "")
     filename = pattern.format(
@@ -2391,21 +2399,29 @@ def _rank_tracks(candidates, profile, plan, role, label, score, refresh):
                  else _load_role_source_preference(profile, role))
         index = semantic.remembered_index(saved, identities)
         if index is not None:
+            for other in candidates:
+                if other != candidates[index]:
+                    plan.excluded_ids.add(other.id)
+                    plan.exclusion_reasons[other.id] = f"remembered user choice of {candidates[index].id}"
             plan.info.append(f"Remembered semantic choice for {label}")
             return candidates[index]
     choice = semantic.regional_choice(identities, prefs)
-    if not refresh and isinstance(choice, Track) and all(i.role != "unknown" for i in identities):
+    if not refresh and isinstance(choice, Track) and regional_equivalents(identities):
+        for alternate in candidates:
+            if alternate != choice:
+                plan.superseded_by[alternate.id] = choice.id
+                plan.exclusion_reasons[alternate.id] = f"preferred regional equivalent {choice.id} for {role}"
         plan.info.append(f"Preferred regional variant for {label}: {choice.name or choice.language_ietf}")
         return choice
-    ask = refresh or choice == "ASK" or any(i.role == "unknown" for i in identities)
     if len(identities) == 1 and identities[0].role == "sdh":
         plan.info.append(f"Accessibility subtitle available for {label}. Confirm use as full dialogue.")
         # An accessibility variant requires confirmation before substitution.
         return None
-    return choose_unique_best(candidates, score, label, plan, force_review=ask)
+    # A numerical bonus alone cannot authorise omission of a different source.
+    return choose_unique_best(candidates, score, label, plan, force_review=len(candidates) > 1)
 
 
-def _account_tracks(plan):
+def _account_tracks(plan, profile):
     """Only resolved policy exclusions may enter the remux omission list."""
     selected = {t.id for t in plan.roles.values()}
     pending = {i for a in plan.ambiguities for i in a["candidate_ids"]}
@@ -2413,7 +2429,14 @@ def _account_tracks(plan):
         t = claim.track
         if key in selected or key in pending:
             continue
-        if not claim.language or claim.conflict or claim.role in {"unknown", "sdh"}:
+        config = profile["audio" if t.type == "audio" else "subtitles"]
+        reason = ""
+        if claim.language and not claim.conflict and claim.role != "unknown":
+            if claim.role == "commentary" and config.get("exclude_commentary") is True:
+                reason = "profile excludes commentary"
+            elif key in plan.exclusion_reasons:
+                reason = plan.exclusion_reasons[key]
+        if not reason:
             evidence = ", ".join(claim.evidence) or "insufficient metadata"
             msg = (f"Unresolved {t.type} track {key} ({t.codec}, {t.name or 'unnamed'}): "
                    f"{evidence}. Confirm language and role or explicitly exclude this track.")
@@ -2421,6 +2444,7 @@ def _account_tracks(plan):
             plan.ambiguities.append(dict(label=f"unresolved {t.type}", candidate_ids=[key],
                                          message=msg, unresolved=True))
         else:
+            plan.exclusion_reasons[key] = reason
             plan.drop_tracks.append(t)
             plan.info.append(f"Profile excludes {t.type} track {key} ({claim.language}, {claim.role})")
 
@@ -2508,7 +2532,7 @@ def classify_tracks(data: dict, profile: dict, plan: EpisodePlan, *, review_rank
             if chosen_forced:
                 plan.roles[role] = chosen_forced
 
-    _account_tracks(plan)
+    _account_tracks(plan, profile)
 
 
 def role_order(plan: EpisodePlan, profile: dict) -> List[str]:
@@ -2965,6 +2989,11 @@ def record_processing(manifest: dict, plan: EpisodePlan, output_path: Path, acti
     node = manifest.setdefault("episodes", {}).setdefault(key, {"canonical": None, "history": []})
     node.setdefault("history", [])
     new_record = make_processing_record(plan, output_path, action, retained=True)
+    plan.processed_output = output_path
+    new_record["observation_id"] = plan.observation_id
+    new_record["track_dispositions"] = plan.track_dispositions
+    new_record["track_decisions"] = dict(plan.exclusion_reasons)
+    new_record["retained_tracks"] = {role: t.id for role, t in plan.roles.items()}
     if action in {"created", "replaced"}:
         old = node.get("canonical")
         if isinstance(old, dict):
@@ -5518,7 +5547,8 @@ def movie_collection_workflow(script_dir: Path, folder: Path, remux: bool) -> in
     if not mkvmerge:
         print("ERROR: MKVToolNix is required.")
         return 0
-    files = [p for p in discover_media_files(folder) if not path_is_inside(p, kurina_output_base())]
+    inventory = discovery_manifest_for_folder(folder).files
+    files = [p for p in inventory if not path_is_inside(p, kurina_output_base())]
     files = [p for p in files if not any(normalise_text(part) in DEFAULT_IGNORED_MEDIA_FOLDERS for part in p.relative_to(folder).parts[:-1])]
     if not files:
         print("No supported movie media files were found.")
@@ -5530,7 +5560,10 @@ def movie_collection_workflow(script_dir: Path, folder: Path, remux: bool) -> in
     except Exception as exc:
         print(f"ERROR signing in to TheTVDB: {exc}")
         return 0
-    successes = 0
+    selection = Selection(inventory)
+    for path in set(inventory) - set(files):
+        selection.exclude(path, "Managed output or recognised extras directory")
+    movie_plans, movie_results, movie_profiles = [], {}, {}
     assessed = 0
     failed = 0
     for index, source in enumerate(files, 1):
@@ -5568,9 +5601,13 @@ def movie_collection_workflow(script_dir: Path, folder: Path, remux: bool) -> in
             data = identify_mkv(mkvmerge, source)
             plan = EpisodePlan(source=source, source_json=data, output=output)
             plan.identity.title = display_series_name(profile)
+            selection.bind(plan).movie = True
+            movie_plans.append(plan)
+            movie_profiles[plan.observation_id] = profile
             classify_tracks(data, profile, plan)
             if plan.ambiguities:
                 resolve_batch_ambiguities([plan], profile)
+            _check_planned_tracks(selection, [plan], profile)
 
             report_dir = reports_dir() / safe_report_series_name(profile) / "Assessments"
             report_dir.mkdir(parents=True, exist_ok=True)
@@ -5601,15 +5638,20 @@ def movie_collection_workflow(script_dir: Path, folder: Path, remux: bool) -> in
                 print("  " + message)
 
             assert_plan_destination_is_managed(plan, kurina_output_base(), conflict)
-            if process_plan(mkvmerge, plan, profile, log, output_root=kurina_output_base(), conflict_action=conflict):
-                successes += 1
+            ok = process_plan(mkvmerge, plan, profile, log, output_root=kurina_output_base(), conflict_action=conflict)
+            movie_results[str(source)] = (ok, "Movie remux validation")
         except Exception as exc:
             failed += 1
             print(red(f"  ⚠ Movie assessment failed for {source.name}: {exc}"))
             print("  No source was modified; Kurina will continue with the next movie.")
             continue
     if remux:
-        print(green(f"\n✓ Movie workflow complete: {successes}/{len(files)} validated output(s)."))
+        def verify_movie(plan):
+            return _output_verifier(mkvmerge, movie_profiles[plan.observation_id], selection)(plan)
+        report = reports_dir() / f"Movie integrity {datetime.now():%Y-%m-%d_%H-%M-%S}.txt"
+        write_batch_integrity_report(report, movie_plans, selection=selection, verify=verify_movie,
+                                     process_results=movie_results, verification_clean=not failed)
+        print(f"Movie integrity report: {report}")
     else:
         print(f"\nMovie assessment complete: {assessed}/{len(files)} report(s) created" + (f" · {failed} failure(s)" if failed else ""))
     return 0
@@ -6325,7 +6367,9 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         print(f"Provider currently marks {len(future)} episode(s) future/unreleased; local identified files will be reconciled before completeness is calculated.")
 
     files, ignored_extra_files, ignored_extra_dirs = _assessment_scan_paths(library_root, profile)
+    selection = _selection_for_folder(library_root, files, ignored_extra_files)
     if not files and not ignored_extra_files:
+        print(selection.coverage())
         print("\nNo supported media files were found beneath the selected library folder.")
         return 0
     print(f"Episode-candidate media files: {len(files)}")
@@ -6363,6 +6407,7 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
                 episode_inference=episode_inference,
             )
             row["plan"] = plan
+            row["observation_id"] = selection.bind(plan).key
         except Exception as exc:
             row["issues"].append(f"Could not inspect media: {exc}")
             rows.append(row)
@@ -6495,6 +6540,8 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         if pair not in expected:
             extra_review.append(row)
 
+    selection = _assessment_selection(episode_rows, extra_review, selection)
+    print(selection.coverage())
     previous = load_assessment_state(script_dir, profile, library_root, scope_key)
     previous_status = previous.get("episode_status", {}) if isinstance(previous.get("episode_status", {}), dict) else {}
     # v0.4.2.3 changes reporting vocabulary, not the underlying media state.
@@ -6570,6 +6617,7 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         "",
         "QUALITY CONTROL",
         "────────────────────────────────────────",
+        selection.coverage(),
         f"Episodes assessed: {found_count}",
         f"✓ PASS: {len(qc_pass)}",
         f"◐ NEEDS WORK: {len(qc_needs_work)}",
@@ -6678,6 +6726,7 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         *episode_identity_inference_report_lines(episode_inference),
         "QUALITY CONTROL",
         "────────────────────────────────────────",
+        selection.coverage(),
         f"Episodes assessed: {found_count}",
         f"✓ PASS: {len(qc_pass)}",
         f"◐ NEEDS WORK: {len(qc_needs_work)}",
@@ -6746,6 +6795,10 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         "metadata": cache_desc,
         "report_html": str(html_report),
         "technical_reports": {"health": str(report), "needs_attention": str(wanted)},
+        "selection": [{"id": item.key, "source": str(item.source), "excluded": item.exclusion,
+                       "issue": item.issue, "resolved": item.resolved,
+                       "tracks": item.plan.track_dispositions if item.plan else {}}
+                      for item in selection.items.values()],
         "counts": {
             "expected_released": (len(expected) if scope_type != "batch" else None),
             "completeness_evaluated": scope_type != "batch",
@@ -6817,7 +6870,7 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
     return assessment_post_actions(
         script_dir=script_dir, profile=profile, library_root=library_root, network=network,
         episode_rows=episode_rows, missing_pairs=missing_pairs, extra_review=extra_review,
-        report=html_report, mkvmerge=mkvmerge, scope_choice=resolved_scope_choice, titles=titles,
+        report=html_report, mkvmerge=mkvmerge, scope_choice=resolved_scope_choice, titles=titles, selection=selection,
     )
 
 
@@ -7351,6 +7404,7 @@ def apply_ambiguity_choice(plan: EpisodePlan, ambiguity: dict, choice_index: Opt
             if track.id != chosen.id:
                 plan.drop_tracks.append(track)
                 plan.excluded_ids.add(track.id)
+                plan.exclusion_reasons[track.id] = f"user selected track {chosen.id}"
         plan.info.append(f"User resolved ambiguity: {ambiguity['label']} → {chosen.name or f'track {chosen.id}'}")
 
     message = str(ambiguity.get("message") or "")
@@ -8022,8 +8076,9 @@ def _remember_semantic_choice(profile, role, identities, index):
         print(f"Could not save this decision. The current selection still applies ({exc}).")
 
 
-def _exclude_candidates(plan, ambiguity, candidates):
+def _exclude_candidates(plan, ambiguity, candidates, scope="episode"):
     plan.excluded_ids.update(t.id for t in candidates)
+    plan.exclusion_reasons.update({t.id: f"explicit user exclusion ({scope})" for t in candidates})
     plan.drop_tracks = dedupe_tracks([*plan.drop_tracks, *candidates])
     plan.info.append(f"User explicitly excluded {ambiguity['label']}")
     if ambiguity["message"] in plan.reviews:
@@ -8094,7 +8149,7 @@ def _review_unknown(plan, ambiguity, track, profile, occurrences):
         if role is None:
             if not _can_exclude(plan, None, [track], profile):
                 continue
-            _exclude_candidates(plan, ambiguity, [track])
+            _exclude_candidates(plan, ambiguity, [track], scope)
         elif role not in _vacant_roles(plan, track, profile):
             continue
         else:
@@ -8177,7 +8232,7 @@ def resolve_batch_ambiguities(plans: List[EpisodePlan], profile: dict, *, reuse_
                 if exclude:
                     if not _can_exclude(plan, role, local, profile):
                         continue
-                    _exclude_candidates(plan, ambiguity, local)
+                    _exclude_candidates(plan, ambiguity, local, scope)
                 else:
                     local_index = index
                     if not keep and plan is not first:
@@ -8188,6 +8243,9 @@ def resolve_batch_ambiguities(plans: List[EpisodePlan], profile: dict, *, reuse_
                             local_index = next(i for i, t in enumerate(local)
                                                if _claim(plan, t).signature == claims[index].signature)
                     apply_ambiguity_choice(plan, ambiguity, local_index, keep)
+                    for track in local:
+                        if track.id in plan.excluded_ids:
+                            plan.exclusion_reasons[track.id] += f" ({scope})"
                 if plan is not first:
                     occurrences.remove((plan, ambiguity))
             if not keep and not exclude and (scope == "batch" or len(plans) == 1):
@@ -8700,6 +8758,77 @@ def _structured_blocker_groups(plans: Iterable[EpisodePlan]) -> List[dict]:
     return sorted(groups.values(), key=lambda item: (-len(item["plans"]), item["flag"].code))
 
 
+def _selection_for_folder(root, files, ignored):
+    manifest = discovery_manifest_for_folder(root)
+    selection = Selection([*manifest.files, *files, *ignored], root=root)
+    for path in ignored:
+        selection.exclude(path, "Recognised extras folder excluded by assessment policy")
+    for path in set(manifest.files) - set(files) - set(ignored):
+        if VERSIONS_DIRNAME in path.relative_to(root).parts or (not path_is_inside(root, kurina_output_base()) and path_is_inside(path, kurina_output_base())):
+            selection.exclude(path, "Managed output/archive outside source scan")
+        else:
+            selection.by_source[path].issue = "Original observation missing from profile scan"
+    return selection
+
+
+def _assessment_selection(rows, extras=(), selection=None):
+    """Include non-actionable and unidentified observations before Fix filtering."""
+    entries = [(f, row.get("quality_control") == "PASS") for row in rows for f in row.get("files", [])]
+    entries.extend((f, False) for f in extras)
+    paths = [(Path(f["path"]) if f.get("path") else f["plan"].source, f, passed)
+             for f, passed in entries if f.get("path") or f.get("plan")]
+    extra_ids = {id(f) for f in extras}
+    if selection is None:
+        selection = Selection(path for path, _, _ in paths)
+    for path, row, passed in paths:
+        plan = row.get("plan")
+        item = selection.bind(plan) if plan else selection.by_source[path]
+        item.compliant = passed
+        if not plan or id(row) in extra_ids:
+            item.issue = "; ".join(row.get("issues", [])) or "Outside assessed episode scope"
+    return selection
+
+
+def _check_planned_tracks(selection, plans, profile):
+    for plan in plans:
+        item = selection.bind(plan)
+        if plan.status == "REVIEW":
+            continue
+        _, problem = track_account(item)
+        if problem:
+            plan.reviews.append(problem)
+        elif set(role_order(plan, profile)) != set(plan.roles):
+            plan.reviews.append("Selected role missing from output order. Review the profile.")
+
+
+def _output_verifier(mkvmerge, profile, selection):
+    """Recheck the installed file, including streams retained through the role map."""
+    def verify(plan):
+        item = selection.items[plan.observation_id]
+        destination = item.destination
+        if not destination or not destination.is_file() or ".partial." in destination.name.lower():
+            return False, f"Missing or unfinished output {destination}"
+        try:
+            roles = role_order(plan, profile)
+            if set(roles) != set(plan.roles) or len(roles) != len(plan.roles):
+                return False, "Selected role is absent from output order or repeated"
+            ok, problems = validate_output(mkvmerge, plan, profile, destination)
+            if not ok:
+                return False, "; ".join(problems)
+            actual = tracks_from_json(identify_mkv(mkvmerge, destination))
+            if len(actual) != len(roles):
+                return False, "Output stream count changed during verification"
+            for role, track in zip(roles, actual):
+                source = plan.roles[role]
+                if source.type in {"audio", "subtitles"} and (
+                        source.codec != track.codec or source.channels != track.channels):
+                    return False, f"Codec or channel mismatch for {role}"
+            return True, f"Verified {destination}"
+        except Exception as exc:
+            return False, f"Could not validate {destination}: {exc}"
+    return verify
+
+
 def write_batch_integrity_report(
     path: Path,
     plans: Iterable[EpisodePlan],
@@ -8708,7 +8837,8 @@ def write_batch_integrity_report(
     batch_blocked: bool = False,
     verification_clean: Optional[bool] = None,
     integrity_blockers: Optional[List[str]] = None,
-) -> None:
+    selection=None, verify=None,
+):
     """Persist one terminal disposition for every episode plan in an operation.
 
     `process_results` is keyed by the exact source path string and contains
@@ -8726,46 +8856,14 @@ def write_batch_integrity_report(
         "",
     ]
 
-    counts = {state.value: 0 for state in EpisodeTerminalState}
-    rows: List[Tuple[EpisodeTerminalState, EpisodePlan, str]] = []
-    for plan in plan_list:
-        source_key = str(plan.source)
-        if plan.status == "REVIEW":
-            state = EpisodeTerminalState.BLOCKED
-            reason = _plan_terminal_reason(plan)
-        elif plan.status in {"PROCESSED", "DONE"}:
-            state = EpisodeTerminalState.ALREADY_COMPLIANT
-            reason = _plan_terminal_reason(plan) or "already present/compliant"
-        elif batch_blocked:
-            state = EpisodeTerminalState.BLOCKED
-            reason = "Batch withheld because another selected episode requires review"
-        elif source_key in process_results:
-            ok, result_reason = process_results[source_key]
-            state = EpisodeTerminalState.SUCCESS if ok else EpisodeTerminalState.FAILED
-            reason = result_reason or ("validated managed output created" if ok else "processing failed")
-        else:
-            state = EpisodeTerminalState.FAILED
-            reason = "Operation ended before this accepted episode reached a terminal processing result"
-        counts[state.value] += 1
-        rows.append((state, plan, reason))
-
-    if batch_blocked:
-        verdict = "BLOCKED"
-    elif verification_clean is False or integrity_blockers or counts[EpisodeTerminalState.FAILED.value]:
-        verdict = "NEEDS ATTENTION"
-    else:
-        verdict = "SUCCESS"
-
-    lines.extend([
-        f"Batch verdict: {verdict}",
-        f"Selected plan entries: {len(plan_list)}",
-        f"SUCCESS: {counts[EpisodeTerminalState.SUCCESS.value]}",
-        f"ALREADY COMPLIANT: {counts[EpisodeTerminalState.ALREADY_COMPLIANT.value]}",
-        f"BLOCKED: {counts[EpisodeTerminalState.BLOCKED.value]}",
-        f"FAILED: {counts[EpisodeTerminalState.FAILED.value]}",
-        f"EXPLICITLY EXCLUDED: {counts[EpisodeTerminalState.EXPLICITLY_EXCLUDED.value]}",
-        "",
-    ])
+    if selection is None:
+        selection = Selection(p.source for p in plan_list)
+    summary = reconcile(selection, plan_list, process_results, verify, blocked=batch_blocked,
+                        failed=verification_clean is False or bool(integrity_blockers))
+    print("\n".join(summary.lines))
+    lines.extend(summary.lines)
+    lines.extend([f"Batch verdict: {'BLOCKED' if batch_blocked else summary.verdict}",
+                  f"Selected plan entries: {len(plan_list)}", "", *summary.details, ""])
     structured_groups = _structured_blocker_groups(plan_list)
     if structured_groups:
         lines.append("ROOT CAUSES")
@@ -8784,17 +8882,9 @@ def write_batch_integrity_report(
             lines.append(f"  ⚠ {item}")
         lines.append("")
 
-    for state, plan, reason in rows:
-        lines.append(f"[{state.value}] {episode_label(plan)}")
-        lines.append(f"  Source: {plan.source}")
-        if plan.output is not None:
-            lines.append(f"  Expected output: {plan.output}")
-        if reason:
-            lines.append(f"  Reason: {reason}")
-        lines.append("")
-
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    return summary
 
 
 def print_batch_blocked(plans: Iterable[EpisodePlan], *, context: str = "batch") -> None:
@@ -8895,6 +8985,8 @@ def closed_loop_remux_verification(
     This closes the historical gap where assessing only files that happened to
     be produced could overlook a silently missing selected episode.
     """
+    if expected_plans is not None:
+        expected_plans = list(expected_plans)
     verification_started = datetime.now().isoformat(timespec="seconds")
     print("\nVERIFYING KURINA OUTPUT")
     print("Kurina is assessing the managed remux result before it can be declared successful.")
@@ -8906,6 +8998,12 @@ def closed_loop_remux_verification(
         fixed, failures = repair_managed_output_naming(output_root, profile, manifest, repairs)
         blockers.extend(failures)
         if fixed:
+            for repair in repairs:
+                old, new = Path(repair["source"]), Path(repair["destination"])
+                if not old.exists() and new.is_file():
+                    for plan in expected_plans or ():
+                        if (plan.processed_output or plan.output) == old:
+                            plan.processed_output = new
             print(f"\nREASSESSING KURINA OUTPUT AFTER NAMING REPAIR ({fixed} repaired)")
             assess_existing_library(script_dir, library_root=output_root, scope_choice="batch", post_actions=False)
 
@@ -8985,8 +9083,9 @@ def _copy_naming_only_to_output(row: dict, profile: dict) -> Tuple[bool, str]:
         return False, f"Copy failed: {exc}"
 
 
-def _fix_assessment_naming_rows(rows: List[dict], profile: dict, network: Optional[Tuple[str, str]]) -> int:
+def _fix_assessment_naming_rows(rows: List[dict], profile: dict, network: Optional[Tuple[str, str]], *, selection=None, mkvmerge=None) -> int:
     success = 0
+    results, plans = {}, []
     for row in rows:
         files = row.get("files", [])
         if len(files) != 1:
@@ -9002,10 +9101,22 @@ def _fix_assessment_naming_rows(rows: List[dict], profile: dict, network: Option
             ok, message = safe_rename_file(source, source.with_name(canonical))
         print((green("✓ ") if ok else red("⚠ ")) + message)
         success += int(ok)
+        plan = files[0].get("plan")
+        if selection and plan:
+            plans.append(plan)
+            results[str(plan.source)] = ok, message
+            if ok:
+                plan.processed_output = (render_output_path(resolve_output_root(source.parent, profile), profile,
+                                                            plan.identity) if network else source.with_name(canonical))
+                selection.bind(plan).compliant = True
+    if selection:
+        write_batch_integrity_report(processing_reports_dir(profile) / "Naming Fix Integrity.txt", plans,
+                                     selection=selection, process_results=results,
+                                     verify=_output_verifier(mkvmerge, profile, selection))
     return success
 
 
-def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: List[dict], mkvmerge: str, titles: TitleDB) -> int:
+def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: List[dict], mkvmerge: str, titles: TitleDB, *, selection=None) -> int:
     """Prepare assessment fixes as one integrity-checked batch.
 
     v0.7.2 invariant: a selected episode may be blocked, but it may never vanish
@@ -9013,6 +9124,8 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
     ambiguity resolution, the whole preparation batch is withheld and every
     episode receives an explicit terminal disposition report.
     """
+    selection = selection or _assessment_selection(episode_rows)
+    verify = _output_verifier(mkvmerge, profile, selection)
     plans: List[EpisodePlan] = []
     for row in episode_rows:
         if row.get("presence") != "PRESENT" or row.get("quality_control") == "PASS" or _episode_row_is_naming_only(row):
@@ -9024,6 +9137,8 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
         if isinstance(plan, EpisodePlan):
             plans.append(plan)
     if not plans:
+        write_batch_integrity_report(processing_reports_dir(profile) / "Assessment Fix Integrity.txt",
+                                     [], selection=selection, verify=verify)
         print("No track/content normalisation fixes can be prepared automatically from this assessment.")
         return 0
 
@@ -9071,11 +9186,12 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
     log_path = fix_dir / "Processing Log.txt"
     integrity_path = fix_dir / "Batch Integrity.txt"
 
+    _check_planned_tracks(selection, plans, profile)
     blocked = [p for p in plans if p.status == "REVIEW"]
     targets = [p for p in plans if p.status in {"READY", "INCOMPLETE"}]
     if blocked:
         print_batch_blocked(plans, context="assessment fix")
-        write_batch_integrity_report(integrity_path, plans, batch_blocked=True)
+        write_batch_integrity_report(integrity_path, plans, selection=selection, verify=verify, batch_blocked=True)
         with log_path.open("w", encoding="utf-8") as lf:
             lf.write("BATCH BLOCKED — no media was processed.\n")
             lf.write("Kurina will not silently prepare a partial subset when a selected episode requires review.\n\n")
@@ -9096,12 +9212,13 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
         return 0
 
     if not targets:
-        write_batch_integrity_report(integrity_path, plans, verification_clean=True)
+        write_batch_integrity_report(integrity_path, plans, selection=selection, verify=verify, verification_clean=True)
         print("No track/content normalisation fixes remain after review.")
         return 0
 
     print(f"\nKurina will remux/normalise {len(targets)} episode(s) into: {output_root}")
     if input("Type REMUX to continue: ").strip() != "REMUX":
+        write_batch_integrity_report(integrity_path, plans, selection=selection, verify=verify)
         print("Cancelled. Existing library files were left untouched.")
         return 0
 
@@ -9121,7 +9238,7 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
             for plan in targets
         }
         write_batch_integrity_report(
-            integrity_path, plans, process_results=process_results,
+            integrity_path, plans, selection=selection, verify=verify, process_results=process_results,
             verification_clean=False,
             integrity_blockers=[reason for _plan, reason in collisions],
         )
@@ -9186,15 +9303,15 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
             verification_clean = False
 
     identity_blockers = batch_output_identity_blockers(plans, output_root) if success else []
-    write_batch_integrity_report(
+    summary = write_batch_integrity_report(
         integrity_path,
-        plans,
+        plans, selection=selection, verify=verify,
         process_results=process_results,
         verification_clean=verification_clean,
         integrity_blockers=identity_blockers,
     )
 
-    final_success = processing_complete and verification_clean
+    final_success = processing_complete and verification_clean and summary.complete
     try:
         from kurina.storage.database import default_database
         default_database().record_action(
@@ -9208,20 +9325,21 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
         pass
 
     if final_success:
-        print(green("\n✓ ASSESSMENT FIX SUCCESSFUL — every selected episode reached a verified terminal state."))
+        print(green(f"\n✓ ASSESSMENT FIX — {summary.verdict}"))
     else:
         print(red("\n⚠ ASSESSMENT FIX NEEDS ATTENTION — Kurina has not certified this batch as complete."))
         if identity_blockers:
             for item in identity_blockers[:20]:
                 print(red(f"  ⚠ {item}"))
     print(f"Batch integrity report: {integrity_path}")
-    return success
+    return success if final_success else 0
 
 def assessment_post_actions(*, script_dir: Path, profile: dict, library_root: Path,
                             network: Optional[Tuple[str, str]], episode_rows: List[dict],
                             missing_pairs: List[Tuple[int, int]], extra_review: List[dict],
-                            report: Path, mkvmerge: str, scope_choice: str, titles: TitleDB) -> int:
+                            report: Path, mkvmerge: str, scope_choice: str, titles: TitleDB, selection=None) -> int:
     """Keep the assessment context alive until the user explicitly leaves it."""
+    selection = selection or _assessment_selection(episode_rows, extra_review)
     naming_action_done = False
     while True:
         needs_work = [r for r in episode_rows if r.get("quality_control") == "NEEDS_WORK"]
@@ -9305,13 +9423,13 @@ def assessment_post_actions(*, script_dir: Path, profile: dict, library_root: Pa
             if network:
                 print(f"\n{len(naming_only)} naming-only issue(s) will be prepared with corrected names in Kurina Output; the network library remains untouched.")
                 if input("Prepare those corrected copies? [Y/n]: ").strip().lower() in {"", "y", "yes"}:
-                    fixed = _fix_assessment_naming_rows(naming_only, profile, network)
+                    fixed = _fix_assessment_naming_rows(naming_only, profile, network, selection=selection, mkvmerge=mkvmerge)
                     naming_action_done = fixed > 0
             else:
                 print(f"\n{len(naming_only)} naming-only issue(s) can be renamed in place without remuxing.")
                 print("Kurina will never overwrite an existing filename; case-only changes use a rollback-safe temporary rename.")
                 if input("Rename those files now? [y/N]: ").strip().lower() in {"y", "yes"}:
-                    fixed = _fix_assessment_naming_rows(naming_only, profile, network)
+                    fixed = _fix_assessment_naming_rows(naming_only, profile, network, selection=selection, mkvmerge=mkvmerge)
                     naming_action_done = fixed > 0
             print("Kurina can now recheck this same target to verify the filename change.")
             continue
@@ -9330,7 +9448,7 @@ def assessment_post_actions(*, script_dir: Path, profile: dict, library_root: Pa
                 print(orange(f"◐ {remaining} ambiguity decision(s) remain unresolved."))
             continue
         if key == "prepare":
-            success = _prepare_assessment_remuxes(script_dir, profile, episode_rows, mkvmerge, titles)
+            success = _prepare_assessment_remuxes(script_dir, profile, episode_rows, mkvmerge, titles, selection=selection)
             if success:
                 output_root = resolve_output_root(library_root, profile)
                 print(green("✓ Remux/normalisation complete. Kurina verified the managed output automatically."))
@@ -10415,6 +10533,7 @@ def rebuild_plans_for_baseline_choice_review(
                 review_ranked_choices=True,
                 episode_inference=episode_inference,
             ))
+            rebuilt[-1].observation_id = plan.observation_id
         else:
             rebuilt.append(plan)
     return rebuilt
@@ -10476,7 +10595,13 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
 
     files, ignored_extra_files, _ignored_dirs = _assessment_scan_paths(input_root, profile)
     files = [p for p in files if not path_is_inside(p, kurina_output_base())]
+    selection = _selection_for_folder(input_root, files, ignored_extra_files)
+    verify = _output_verifier(mkvmerge, profile, selection)
     if not files:
+        print(selection.coverage())
+        if selection.items:
+            write_batch_integrity_report(processing_reports_dir(profile) / "Selection Integrity.txt", [],
+                                         selection=selection, verify=verify)
         print("\nNo supported episode-candidate media files were found beneath the selected folder.")
         return 0
     print(f"Found {len(files)} episode-candidate media file(s)." + (f" Ignored {len(ignored_extra_files)} recognised extra(s)." if ignored_extra_files else ""))
@@ -10507,6 +10632,9 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
             plan.reviews.append(f"Could not inspect media: {exc}")
             plans.append(plan)
 
+    for plan in plans:
+        selection.bind(plan)
+    print(selection.coverage())
     # Metadata mapping can independently establish S01E01 even if the raw filename
     # pass could not.  If that happens, rebuild once with editorial ranking disabled.
     mapped_origin_refresh = batch_includes_series_origin(plans)
@@ -10558,6 +10686,7 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
     if imported:
         save_manifest(output_root, manifest)
         print(f"✓ Imported {imported} historical processing record(s) into the central series manifest.")
+    _check_planned_tracks(selection, plans, profile)
     mark_processed_outputs(mkvmerge, plans, profile, manifest)
     mark_existing_central_outputs(mkvmerge, plans, profile, manifest)
 
@@ -10584,21 +10713,22 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
 
     if reviews:
         print_batch_blocked(plans, context="remux")
-        write_batch_integrity_report(integrity_report_path, plans, batch_blocked=True)
+        write_batch_integrity_report(integrity_report_path, plans, selection=selection, verify=verify, batch_blocked=True)
         print("Resolve the remaining issue(s) or obtain a better source, then run Remux again. Nothing was remuxed.")
         print(f"Batch integrity report: {integrity_report_path}")
         return 0
 
     targets = ready + incomplete
     if not targets:
-        write_batch_integrity_report(integrity_report_path, plans, verification_clean=True)
-        print(green("\n✓ Nothing needs remuxing. Every detected episode is already prepared/compliant."))
+        write_batch_integrity_report(integrity_report_path, plans, selection=selection, verify=verify, verification_clean=True)
+        print("No new processing targets. See the selection verdict above.")
         print(f"Batch integrity report: {integrity_report_path}")
         return 0
 
     if incomplete:
         print(orange(f"\n◐ {len(incomplete)} episode(s) are safe to process but will remain NEEDS WORK because preferred content is absent from the source."))
         if input("Include these episodes in the batch? [Y/n]: ").strip().lower() not in {"", "y", "yes"}:
+            write_batch_integrity_report(integrity_report_path, plans, selection=selection, verify=verify)
             print("Cancelled. Nothing was remuxed so the selected folder remains one coherent batch.")
             return 0
 
@@ -10612,6 +10742,7 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
         raw = input("Choose: ").strip()
         conflict_action = {"1": "replace", "2": "keep_both"}.get(raw, "cancel")
         if conflict_action == "cancel":
+            write_batch_integrity_report(integrity_report_path, plans, selection=selection, verify=verify)
             print("Cancelled. Nothing was remuxed.")
             return 0
 
@@ -10623,6 +10754,7 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
     print(green("✓ 0 unresolved blockers"))
     print(f"Output: {output_root}")
     if input("Type REMUX to start the batch: ").strip() != "REMUX":
+        write_batch_integrity_report(integrity_report_path, plans, selection=selection, verify=verify)
         print("Cancelled. Nothing was remuxed.")
         return 0
 
@@ -10693,15 +10825,15 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
             verification_clean = False
 
     identity_blockers = batch_output_identity_blockers(plans, output_root) if success else []
-    write_batch_integrity_report(
+    summary = write_batch_integrity_report(
         integrity_report_path,
-        plans,
+        plans, selection=selection, verify=verify,
         process_results=process_results,
         verification_clean=verification_clean,
         integrity_blockers=identity_blockers,
     )
 
-    final_success = processing_complete and verification_clean
+    final_success = processing_complete and verification_clean and summary.complete
     try:
         from kurina.storage.database import default_database
         default_database().record_action(
@@ -10716,7 +10848,7 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
 
     if final_success:
         print("\n" + "=" * 74)
-        print(green("✓ REMUX SUCCESSFUL"))
+        print(green(f"✓ REMUX — {summary.verdict}"))
         print(green("✓ Remux complete → assessed → naming compliant → final assessment clean"))
         print("=" * 74)
         post_fix_completion_menu(profile, output_root)
