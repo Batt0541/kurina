@@ -426,3 +426,34 @@ class LiveToolTests(unittest.TestCase):
                 self.assertEqual(code, 5)
             self.assertEqual(ci.snapshot(movie), before)
             self.assertEqual(set(root.iterdir()), {source, movie, exact, output})
+
+    def test_descriptor_tools_without_renderer(self):
+        """Real inspection and extraction even on hosts without fontconfig."""
+        import subprocess
+        try:
+            merge = ci.discover("mkvmerge")
+            ci.discover("mkvextract")
+        except ci.ContainerError as exc:
+            if str(exc) in ("missing_mkvmerge", "missing_mkvextract"):
+                self.skipTest(str(exc))
+            raise
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            source = root / "input.ass"
+            source.write_text(script(), encoding="utf-8")
+            movie = root / "episode ; $(exit 1).mkv"
+            attachment = root / "note.txt"
+            attachment.write_bytes(b"synthetic attachment")
+            subprocess.run([merge.path, "-q", "-o", movie, source,
+                            "--attachment-mime-type", "text/plain", "--attach-file", attachment],
+                           check=True, timeout=30)
+            before = ci.snapshot(movie)
+            info = ci.inspect(movie)
+            self.assertEqual(info.identity, before)
+            with ce.extract(info, 0, uid=info.tracks[0].uid) as live:
+                self.assertEqual(live.digest, sha256(live.subtitle.read_bytes()).hexdigest())
+                self.assertEqual(live.attachments[0].digest, sha256(attachment.read_bytes()).hexdigest())
+                self.assertEqual(live.binding()["container"], before.digest)
+            self.assertFalse(live.subtitle.parent.exists())
+            self.assertEqual(ci.snapshot(movie), before)
+            self.assertEqual(set(root.iterdir()), {source, movie, attachment})

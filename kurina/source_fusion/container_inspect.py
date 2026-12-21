@@ -171,8 +171,17 @@ def invoke(tool, path, expected, options, *, workspace=None, timeout=60, file_li
         if _stat(os.fstat(fd)) != _stat_from_identity(expected):
             raise Stale("container_replaced")
         source = f"/dev/fd/{fd}"
-        if not os.path.samestat(os.stat(source), os.fstat(fd)):
-            raise ContainerError("descriptor_unavailable")
+        # Darwin opens /dev/fd/N by duplicating N. The synthetic node's
+        # pathname stat is not a portable identity check. Probe the actual open.
+        try:
+            probe = os.open(source, os.O_RDONLY | os.O_NONBLOCK)
+        except OSError as exc:
+            raise ContainerError("descriptor_unavailable") from exc
+        try:
+            if not os.path.samestat(os.fstat(probe), os.fstat(fd)):
+                raise ContainerError("descriptor_unavailable")
+        finally:
+            os.close(probe)
         # Apply resource limits in a fresh process, never in the caller.
         launcher = Path(__file__).with_name("_extract_limit.py")
         command = ["-J", source] if file_limit is None else [source, *options]

@@ -216,6 +216,85 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual(len(argv), 3)
         self.assertTrue(argv[2].startswith("/dev/fd/"))
 
+    def test_synthetic_descriptor_node_metadata(self):
+        tool = replace(self.tool, digest=ci._tool_hash(self.tool.path))
+        identity = ci.snapshot(self.source)
+        real_stat = os.stat
+        node = self.root.stat()
+
+        def synthetic_stat(path, *args, **kwargs):
+            if str(path).startswith("/dev/fd/"):
+                return node
+            return real_stat(path, *args, **kwargs)
+
+        with patch.object(os, "stat", synthetic_stat), patch.object(ci, "_run", return_value=b"ok"):
+            self.assertEqual(ci.invoke(tool, self.source, identity, ()), b"ok")
+
+    def test_wrong_descriptor_target_refused(self):
+        tool = replace(self.tool, digest=ci._tool_hash(self.tool.path))
+        real_open = os.open
+        other = self.root / "other"
+        other.write_bytes(self.source.read_bytes())
+
+        def misdirect(path, *args, **kwargs):
+            if str(path).startswith("/dev/fd/"):
+                path = other
+            return real_open(path, *args, **kwargs)
+
+        with patch.object(os, "open", misdirect), patch.object(ci, "_run") as run:
+            with self.assertRaisesRegex(ci.ContainerError, "descriptor_unavailable"):
+                ci.invoke(tool, self.source, ci.snapshot(self.source), ())
+            run.assert_not_called()
+
+    def test_child_reads_pinned_source_after_replacement(self):
+        # Exercise pass_fds, the limit launcher and exec with a real child.
+        original = self.source.read_bytes()
+        identity = ci.snapshot(self.source)
+        helper = self.root / "reader"
+        unrelated = self.root / "unrelated"
+        unrelated.write_bytes(b"private")
+        with unrelated.open("rb") as extra:
+            os.set_inheritable(extra.fileno(), True)
+            helper.write_text(f"""#!/usr/bin/env python3
+import os, sys
+assert sys.argv[1] == '-J'
+path = sys.argv[2]
+assert path.startswith('/dev/fd/')
+try:
+    extra = os.fstat({extra.fileno()})
+except OSError:
+    pass
+else:
+    assert (extra.st_dev, extra.st_ino) != {(unrelated.stat().st_dev, unrelated.stat().st_ino)}
+with open(path, 'rb') as stream:
+    st = os.fstat(stream.fileno())
+    assert (st.st_dev, st.st_ino) == {(identity.device, identity.inode)}
+    sys.stdout.buffer.write(stream.read())
+""")
+            helper.chmod(0o700)
+            tool = ci.Tool(helper, ci._tool_hash(helper), "reader")
+            observed = []
+            passed = []
+            run = ci._run
+
+            def swap(args, *limits, **kwargs):
+                self.assertNotIn(str(self.source), args)
+                passed.extend(kwargs["pass_fds"])
+                self.assertEqual(args[-1], f"/dev/fd/{passed[0]}")
+                other = self.root / "replacement"
+                other.write_bytes(b"replacement")
+                other.replace(self.source)
+                observed.append(run(args, *limits, **kwargs))
+                return observed[-1]
+
+            with patch.object(ci, "_run", swap), self.assertRaises(ci.Stale):
+                ci.invoke(tool, self.source, identity, ())
+                ci.check(self.source, identity)
+            self.assertEqual(observed, [original])
+            self.assertEqual(len(passed), 1)
+            with self.assertRaises(OSError):
+                os.fstat(passed[0])
+
     def test_timeout(self):
         with self.assertRaisesRegex(ci.ContainerError, "timeout"):
             ci._run([sys.executable, "-c", "import time; time.sleep(2)"], .05, 32)
