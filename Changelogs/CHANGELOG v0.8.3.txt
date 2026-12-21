@@ -1,4 +1,4 @@
-Kurina v0.8.3 — unreleased, first milestone under review
+Kurina v0.8.3 — unreleased, 3A–3C checkpointed, 3D–3F under review
 
 3A  Separate release labels and technical metadata from series candidates.
     Compare filename consensus with path, year and provider alias evidence.
@@ -7,4 +7,9 @@ Kurina v0.8.3 — unreleased, first milestone under review
 3C  Retain provider identities when translations are incomplete. Surface
     naming issues on dependent episodes and preserve order requirements.
 
-Synthetic regression evidence only. Phases 3D–3H remain pending.
+3D  Record semantic track evidence and guard unresolved streams from omission.
+3E  Rank regional variants independently from source families and local IDs.
+3F  Show alternatives and coverage, support scoped decisions and require
+    compatible candidate signatures for remembered semantic choices.
+
+Synthetic regression evidence only. Phases 3G–3H remain pending.

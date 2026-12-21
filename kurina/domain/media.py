@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from .text import normalise_text
-from .inference import Resolution, RiskFlag
+from .inference import Confidence, Resolution, RiskFlag
 
 
 @dataclass
@@ -28,6 +28,36 @@ class Track:
     @property
     def text(self) -> str:
         return normalise_text(self.name)
+
+
+@dataclass(frozen=True)
+class TrackIdentity:
+    """Semantic claims about one observed stream. Track IDs are local only."""
+    track: Track
+    language: str
+    region: str
+    role: str
+    family: str
+    language_confidence: Confidence
+    region_confidence: Confidence
+    evidence: Tuple[str, ...]
+    conflict: bool = False
+    release_hint: str = ""
+
+    @property
+    def scope_signature(self) -> tuple:
+        """Audio masters may differ in year or contributor within one lineage."""
+        t = self.track
+        variant = self.family if t.type == "audio" and self.family else t.text
+        return (t.type, self.language, self.region, self.role, self.family, variant,
+                t.codec, t.channels or 0, t.forced, t.hearing_impaired, t.visual_impaired,
+                t.commentary, self.conflict, t.default,
+                t.language_ietf.lower(), t.language.lower(), self.release_hint)
+
+    @property
+    def signature(self) -> tuple:
+        """Require the exact variant for persistent preferences."""
+        return self.scope_signature + (self.track.text,)
 
 
 @dataclass
@@ -68,6 +98,21 @@ class EpisodePlan:
     # explain *why* an identity was inferred or blocked.
     identity_resolution: Optional[Resolution] = field(default=None, repr=False)
     risk_flags: List[RiskFlag] = field(default_factory=list, repr=False)
+
+    track_identities: Dict[int, TrackIdentity] = field(default_factory=dict, repr=False)
+    excluded_ids: set[int] = field(default_factory=set, repr=False)
+
+    @property
+    def track_dispositions(self) -> Dict[int, str]:
+        """Derived from live plan decisions so subsequent choices cannot go stale."""
+        selected = {t.id for t in self.roles.values()}
+        pending = {i for a in self.ambiguities if not a.get("unresolved") for i in a["candidate_ids"]}
+        dropped = {t.id for t in self.drop_tracks}
+        return {i: ("retain" if i in selected else
+                    "eligible" if i in pending else
+                    "explicitly excluded" if i in self.excluded_ids else
+                    "policy excluded" if i in dropped else "unresolved")
+                for i in self.track_identities}
 
     @property
     def quality_status(self) -> str:

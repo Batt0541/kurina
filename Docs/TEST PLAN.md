@@ -367,3 +367,22 @@ empty directory entries and local provider doubles.
 Original-media and live-provider acceptance remain outstanding. Track semantics,
 regional choices, title-prefix safety and original-selection verification require
 separate regression gates in 3D–3H.
+
+## v0.8.3 semantic track matrix, 3D–3F under review
+
+Run `python -m pytest tests/test_track_resolution.py` and the full release
+check. All inputs are synthetic Matroska metadata. Density probes are mocked.
+
+| Case | Expected outcome |
+|---|---|
+| Hades VOSTFR and undeclared ASS | Block until confirmation. A cohort decision retains 13 matching streams with varying IDs. The command keeps ASS and permits attachments. |
+| Cyberpunk regional pair | Spain preference selects explicitly tagged SPA over SPA-LA across ten plans. Generic SPA remains uncertain. |
+| Portuguese | Distinguish pt-PT from pt-BR by tag or specific title. |
+| Roles | Separate commentary, description, SDH, forced, songs/signs and dialogue. Respect explicit flags and density. |
+| Uncertain evidence | Review conflicts and unknown streams. Cancel preserves the blocker. Explicit exclusion cannot remove required roles. |
+| Choices | Show partial coverage and lower ranks. Keep both when permitted. Resolve by signature under varying order, ID, season and release. |
+| Kurina.db | Require confirmation and reject changed candidate sets. Family alone cannot settle different regions. |
+
+Real-media remux, actual font attachment verification and native macOS
+interaction remain separate acceptance work. Presentation and original
+selection integrity remain deferred to 3G and 3H.

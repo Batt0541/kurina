@@ -1125,10 +1125,23 @@ only dependent claims. A series match needs identity evidence. Episode counts
 can corroborate it. Preserve provider identity separately from presentation.
 An unavailable translation requires attention only when that title is needed.
 
-The remaining requirements are planned for 3D–3H. Keep language, region,
-role and source lineage distinct. Unknown content is not unwanted. Preferences
-rank valid options while retaining alternatives for review. Resolve uncertainty
-before exclusion. Derive episode presentation independently of season labels.
+### Track decisions, 3D–3F under review
+
+Keep language, region, role and source lineage distinct. Unknown content is
+not unwanted. Prefer explicit IETF evidence, then Matroska metadata and
+specific title semantics. Flag conflicting claims. A release hint such as
+VOSTFR or a repeated track shape cannot establish language on its own.
+
+Preserve a track safely or request a decision before exclusion. Preferences
+rank candidates. Review must expose lower-ranked alternatives and partial
+coverage. Allow explicit selection, retention of multiple tracks, permitted
+exclusions or cancellation. Required roles stay protected. Limit reuse to
+the chosen episode, season, release cohort or batch with compatible semantic
+signatures. Persistent choices require opt-in and compatible candidates.
+
+### Remaining requirements for 3G–3H
+
+Derive episode presentation independently of season labels.
 Account for every originally selected file and track through Assessment, Fix
 and final verification, including explicit user exclusions. Success requires
 evidence against that original scope.

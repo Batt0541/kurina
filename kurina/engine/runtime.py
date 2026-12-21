@@ -59,6 +59,7 @@ from kurina.application.media_identity import (
     MediaKindInference,
     build_media_kind_inference as _app_build_media_kind_inference,
 )
+from kurina.application import track_identity as semantic
 from kurina.application.provider_scope import corroborates_selection, index_order, presentation_title
 from kurina.application.series import (
     explicit_pairs, filename_hint, filename_consensus,
@@ -1659,7 +1660,7 @@ def split_subtitle_role_candidates(tracks: List[Track], plan: EpisodePlan, profi
     for track in usable:
         fscore, uscore, evidence = subtitle_role_evidence(track, profile)
         evidence_by_id[track.id] = evidence
-        if fscore >= 70 and fscore >= uscore + 25:
+        if track.forced or (fscore >= 70 and fscore >= uscore + 25):
             forced.append(track)
         elif uscore >= 70 and uscore >= fscore + 25:
             full.append(track)
@@ -1678,6 +1679,9 @@ def split_subtitle_role_candidates(tracks: List[Track], plan: EpisodePlan, profi
             if high_count >= max(40, low_count * 3) and low_count <= int(high_count * 0.40):
                 forced.append(low)
                 full.append(high)
+                for stream, role in ((low, "forced"), (high, "full")):
+                    plan.track_identities[stream.id] = _describe_track(
+                        stream, plan, profile, role, f"event density {low_count}/{high_count}")
                 unknown = [t for t in unknown if t.id not in {low.id, high.id}]
                 plan.info.append(
                     f"Kurina inferred {low.name or 'track '+str(low.id)} as signs/forced and "
@@ -1762,18 +1766,7 @@ def tracks_from_json(data: dict) -> List[Track]:
 
 
 def track_language(track: Track) -> str:
-    for value in [track.language_ietf, track.language]:
-        lang = canonical_language_value(value)
-        if lang:
-            return lang
-    # Conservative name fallback for badly tagged files.
-    name = track.text
-    for alias, lang in LANG_ALIASES.items():
-        if len(alias) > 2 and alias in name:
-            return lang
-    if "日本語" in track.name:
-        return "ja"
-    return ""
+    return semantic.language_claim(track, LANG_ALIASES)[0]
 
 
 def track_bcp47(track: Track) -> str:
@@ -2260,40 +2253,9 @@ def inferred_regional_bcp47(track: Track, lang: str) -> Tuple[str, str]:
     if not text:
         return "", ""
 
-    if lang == "es":
-        # Specific countries first; they are more precise than the broad LATAM
-        # label and already exist in Kurina's configured preference order.
-        if re.search(r"\bmexic(?:o|an|ana|ano)\b", text):
-            return "es-MX", "track name indicates Mexican Spanish"
-        if re.search(r"\bargentin(?:a|ian|o|ian spanish)\b", text):
-            return "es-AR", "track name indicates Argentinian Spanish"
-        if re.search(
-            r"\blatin america\b|\blatin american\b|\blatinoamerica\b|\blatam\b|"
-            r"\bespanol latino\b|\bspanish latino\b|\blatino\b",
-            text,
-        ):
-            return "es-419", "track name indicates Latin American Spanish"
-        if re.search(
-            r"\bspain\b|\bespana\b|\bcastilian\b|\bcastellano\b|"
-            r"\beuropean spanish\b|\bespanol europeo\b",
-            text,
-        ):
-            return "es-ES", "track name indicates European/Castilian Spanish"
-
-    if lang == "pt":
-        if re.search(
-            r"\bbrazil\b|\bbrasil\b|\bbrazilian\b|\bbrasileir[oa]\b|"
-            r"\bportugues do brasil\b|\bportuguese brazil\b",
-            text,
-        ):
-            return "pt-BR", "track name indicates Brazilian Portuguese"
-        if re.search(
-            r"\bportugal\b|\beuropean portuguese\b|\bportugues europeu\b|"
-            r"\bportuguese portugal\b",
-            text,
-        ):
-            return "pt-PT", "track name indicates European Portuguese"
-
+    regions = {r for base, r in semantic.title_regions(text) if base == lang}
+    if len(regions) == 1:
+        return f"{lang}-{next(iter(regions))}", "track name indicates region"
     return "", ""
 
 
@@ -2382,7 +2344,7 @@ def choose_unique_best(candidates: List[Track], score_func, label: str, plan: Ep
     # still applied before candidates reach this function.
     review_candidates = candidates if force_review and len(candidates) > 1 else winners
     if len(review_candidates) != 1:
-        winners = list(review_candidates)
+        winners = [track for _, track in scored]  # ranking never limits a review
         # Track names are often duplicated in enthusiast releases. Include the
         # technical identity already exposed by MKVToolNix so assessment reports
         # do not present two visually identical choices.
@@ -2401,11 +2363,77 @@ def choose_unique_best(candidates: List[Track], score_func, label: str, plan: Ep
     return winners[0]
 
 
+def _describe_track(track, plan, profile, hint="", reason=""):
+    evidence = []
+    if track.type == "audio":
+        family = audio_source_family_key(track)
+    else:
+        family = subtitle_source_family_key(track)
+        forced, full, evidence = subtitle_role_evidence(track, profile)
+        if not hint:
+            if forced >= 70 and forced >= full + 25:
+                hint = "forced"
+            elif full >= 70 and full >= forced + 25:
+                hint = "full"
+    if reason:
+        evidence.append(reason)
+    return semantic.describe(track, LANG_ALIASES, family, plan.source, hint, evidence)
+
+
+def _rank_tracks(candidates, profile, plan, role, label, score, refresh):
+    if not candidates:
+        return None
+    lang = role.split(":")[1]
+    prefs = [canonical_bcp47(tag) for tag in profile.get("regional_preferences", {}).get(lang, [])]
+    identities = [plan.track_identities[t.id] for t in candidates]
+    if not refresh and len(candidates) > 1:
+        saved = (_load_saved_audio_source_preference(profile, role) if role.startswith("audio:")
+                 else _load_role_source_preference(profile, role))
+        index = semantic.remembered_index(saved, identities)
+        if index is not None:
+            plan.info.append(f"Remembered semantic choice for {label}")
+            return candidates[index]
+    choice = semantic.regional_choice(identities, prefs)
+    if not refresh and isinstance(choice, Track) and all(i.role != "unknown" for i in identities):
+        plan.info.append(f"Preferred regional variant for {label}: {choice.name or choice.language_ietf}")
+        return choice
+    ask = refresh or choice == "ASK" or any(i.role == "unknown" for i in identities)
+    if len(identities) == 1 and identities[0].role == "sdh":
+        plan.info.append(f"Accessibility subtitle available for {label}. Confirm use as full dialogue.")
+        # An accessibility variant requires confirmation before substitution.
+        return None
+    return choose_unique_best(candidates, score, label, plan, force_review=ask)
+
+
+def _account_tracks(plan):
+    """Only resolved policy exclusions may enter the remux omission list."""
+    selected = {t.id for t in plan.roles.values()}
+    pending = {i for a in plan.ambiguities for i in a["candidate_ids"]}
+    for key, claim in plan.track_identities.items():
+        t = claim.track
+        if key in selected or key in pending:
+            continue
+        if not claim.language or claim.conflict or claim.role in {"unknown", "sdh"}:
+            evidence = ", ".join(claim.evidence) or "insufficient metadata"
+            msg = (f"Unresolved {t.type} track {key} ({t.codec}, {t.name or 'unnamed'}): "
+                   f"{evidence}. Confirm language and role or explicitly exclude this track.")
+            plan.reviews.append(msg)
+            plan.ambiguities.append(dict(label=f"unresolved {t.type}", candidate_ids=[key],
+                                         message=msg, unresolved=True))
+        else:
+            plan.drop_tracks.append(t)
+            plan.info.append(f"Profile excludes {t.type} track {key} ({claim.language}, {claim.role})")
+
+
 def classify_tracks(data: dict, profile: dict, plan: EpisodePlan, *, review_ranked_choices: bool = False) -> None:
     tracks = tracks_from_json(data)
     videos = [t for t in tracks if t.type == "video"]
-    audios = [t for t in tracks if t.type == "audio"]
-    subs = [t for t in tracks if t.type == "subtitles"]
+    plan.source_json = data
+    plan.track_identities = {t.id: _describe_track(t, plan, profile) for t in tracks
+                             if t.type in {"audio", "subtitles"}}
+    usable = [i.track for i in plan.track_identities.values() if i.language and not i.conflict]
+    audios = [t for t in usable if t.type == "audio"]
+    subs = [t for t in usable if t.type == "subtitles"]
 
     if len(videos) != 1:
         plan.reviews.append(f"Expected exactly 1 video track; found {len(videos)}")
@@ -2416,10 +2444,8 @@ def classify_tracks(data: dict, profile: dict, plan: EpisodePlan, *, review_rank
     audio_order = [canonical_language_value(str(x)) for x in audio_cfg.get("order", [])]
     required_audio = {canonical_language_value(str(x)) for x in audio_cfg.get("required", [])}
     preferred_audio = {canonical_language_value(str(x)) for x in audio_cfg.get("preferred", audio_cfg.get("hold_if_missing", []))}
-    optional_audio = {canonical_language_value(str(x)) for x in audio_cfg.get("optional", [])}
     desired_audio = [x for x in audio_order if x]
 
-    selected_audio_ids = set()
     for lang in desired_audio:
         matches = [t for t in audios if track_language(t) == lang]
         if not matches:
@@ -2439,43 +2465,19 @@ def classify_tracks(data: dict, profile: dict, plan: EpisodePlan, *, review_rank
                 plan.info.append(f"Ignoring optional special-purpose {LANG_DISPLAY.get(lang, lang)} audio")
             continue
 
-        chosen = choose_unique_best(
-            normal,
-            lambda t, lang=lang: audio_score(t, lang, profile),
-            f"{LANG_DISPLAY.get(lang, lang)} audio",
-            plan,
-            force_review=review_ranked_choices,
-        )
+        chosen = _rank_tracks(normal, profile, plan, f"audio:{lang}",
+                              f"{LANG_DISPLAY.get(lang, lang)} audio",
+                              lambda t: audio_score(t, lang, profile), review_ranked_choices)
         if chosen:
             plan.roles[f"audio:{lang}"] = chosen
-            selected_audio_ids.add(chosen.id)
-            for t in matches:
-                if t.id != chosen.id:
-                    plan.drop_tracks.append(t)
-                    reason = "alternate/special-purpose"
-                    plan.info.append(f"Dropping {reason} {LANG_DISPLAY.get(lang, lang)} audio: {t.name or f'track {t.id}'}")
-
-    # All audio languages outside the desired list are intentionally removed.
-    for t in audios:
-        if t.id in selected_audio_ids:
-            continue
-        if t not in plan.drop_tracks:
-            lang = track_language(t)
-            if lang not in desired_audio:
-                plan.drop_tracks.append(t)
-                plan.info.append(
-                    f"Dropping unsupported audio: {t.name or f'track {t.id}'} [{t.language_ietf or t.language or 'und'}]"
-                )
 
     sub_cfg = profile["subtitles"]
     full_order = [canonical_language_value(str(x)) for x in sub_cfg.get("full_order", [])]
     forced_order = [canonical_language_value(str(x)) for x in sub_cfg.get("forced_order", [])]
     required_full = {canonical_language_value(str(x)) for x in sub_cfg.get("required_full", [])}
     preferred_full = {canonical_language_value(str(x)) for x in sub_cfg.get("preferred_full", sub_cfg.get("hold_if_missing_full", []))}
-    optional_full = {canonical_language_value(str(x)) for x in sub_cfg.get("optional_full", [])}
     desired_sub_langs = [x for x in dict.fromkeys(full_order + forced_order) if x]
 
-    selected_sub_ids = set()
     for lang in desired_sub_langs:
         lang_subs = [t for t in subs if track_language(t) == lang]
         forced_candidates, full_candidates = split_subtitle_role_candidates(lang_subs, plan, profile, lang)
@@ -2489,57 +2491,24 @@ def classify_tracks(data: dict, profile: dict, plan: EpisodePlan, *, review_rank
             else:
                 role = f"sub_full:{lang}"
                 ranked_full = full_candidates if review_ranked_choices else _apply_saved_subtitle_preference(full_candidates, profile, role, plan)
-                chosen_full = choose_unique_best(
-                    ranked_full,
-                    lambda t, lang=lang: subtitle_score(t, lang, profile, forced=False),
-                    f"full {LANG_DISPLAY.get(lang, lang)} subtitles",
-                    plan,
-                    force_review=review_ranked_choices,
-                )
+                chosen_full = _rank_tracks(ranked_full, profile, plan, role,
+                                           f"full {LANG_DISPLAY.get(lang, lang)} subtitles",
+                                           lambda t: subtitle_score(t, lang, profile, False),
+                                           review_ranked_choices)
                 if chosen_full:
-                    plan.roles[f"sub_full:{lang}"] = chosen_full
-                    selected_sub_ids.add(chosen_full.id)
-                    for t in full_candidates:
-                        if t.id != chosen_full.id:
-                            plan.drop_tracks.append(t)
-                            plan.info.append(
-                                f"Dropping alternate full {LANG_DISPLAY.get(lang, lang)} subtitle: {t.name or f'track {t.id}'}"
-                            )
+                    plan.roles[role] = chosen_full
 
         if lang in forced_order and forced_candidates:
             role = f"sub_forced:{lang}"
             ranked_forced = forced_candidates if review_ranked_choices else _apply_saved_subtitle_preference(forced_candidates, profile, role, plan)
-            chosen_forced = choose_unique_best(
-                ranked_forced,
-                lambda t, lang=lang: subtitle_score(t, lang, profile, forced=True),
-                f"forced/signs {LANG_DISPLAY.get(lang, lang)} subtitles",
-                plan,
-                force_review=review_ranked_choices,
-            )
+            chosen_forced = _rank_tracks(ranked_forced, profile, plan, role,
+                                         f"forced/signs {LANG_DISPLAY.get(lang, lang)} subtitles",
+                                         lambda t: subtitle_score(t, lang, profile, True),
+                                         review_ranked_choices)
             if chosen_forced:
-                plan.roles[f"sub_forced:{lang}"] = chosen_forced
-                selected_sub_ids.add(chosen_forced.id)
-                for t in forced_candidates:
-                    if t.id != chosen_forced.id:
-                        plan.drop_tracks.append(t)
-                        plan.info.append(
-                            f"Dropping alternate forced {LANG_DISPLAY.get(lang, lang)} subtitle: {t.name or f'track {t.id}'}"
-                        )
+                plan.roles[role] = chosen_forced
 
-    for t in subs:
-        if t.id in selected_sub_ids:
-            continue
-        if t not in plan.drop_tracks:
-            lang = track_language(t)
-            plan.drop_tracks.append(t)
-            if lang not in desired_sub_langs:
-                plan.info.append(
-                    f"Dropping unsupported subtitle: {t.name or f'track {t.id}'} [{t.language_ietf or t.language or 'und'}]"
-                )
-            elif t.commentary:
-                plan.info.append(f"Dropping commentary subtitle: {t.name or f'track {t.id}'}")
-
-    plan.drop_tracks = dedupe_tracks(plan.drop_tracks)
+    _account_tracks(plan)
 
 
 def role_order(plan: EpisodePlan, profile: dict) -> List[str]:
@@ -7004,6 +6973,11 @@ def _apply_variant_policies_to_subtitle_candidates(
         lineage_candidates = [t for t in result if subtitle_source_variant_lineage_key(t) == lineage]
         if not lineage_candidates:
             continue
+        shapes = {(_claim(plan, t).region, _claim(plan, t).role) for t in lineage_candidates}
+        if len(shapes) > 1:
+            if policy.get("strict"):
+                plan.reviews.append(f"Conflicting variants for strict {role} policy. Review series preferences.")
+            continue
         preferred_matches = [t for t in lineage_candidates if subtitle_source_family_key(t) == preferred]
         if preferred_matches:
             # Preserve unrelated source lineages while collapsing this lineage to
@@ -7061,10 +7035,12 @@ def _apply_saved_subtitle_preference(candidates: List[Track], profile: dict, rol
     # strict user choice must be able to reject a known-bad fallback instead of
     # being bypassed merely because Kurina sees no same-file ambiguity.
     candidates = _apply_variant_policies_to_subtitle_candidates(candidates, profile, role, plan)
-    if not candidates:
+    if not candidates or plan.track_identities:
         return candidates
     saved = _load_role_source_preference(profile, role)
-    if not saved or len(candidates) < 2:
+    if (not saved or len(candidates) < 2 or saved.get("signature")
+            or len({semantic.language_claim(t, LANG_ALIASES)[:2] for t in candidates}) > 1
+            or any(t.forced or t.hearing_impaired for t in candidates)):
         return candidates
     wanted = str(saved.get("family_key") or "")
     matches = [t for t in candidates if subtitle_source_family_key(t) == wanted]
@@ -7091,8 +7067,8 @@ def _apply_subtitle_family_to_pending_ambiguities(plans: List[EpisodePlan], role
 
 
 def _ambiguity_candidates(plan: EpisodePlan, ambiguity: dict) -> List[Track]:
-    ids = {int(x) for x in ambiguity.get("candidate_ids", [])}
-    return [t for t in tracks_from_json(plan.source_json or {}) if t.id in ids]
+    tracks = {t.id: t for t in tracks_from_json(plan.source_json or {})}
+    return [tracks[i] for i in ambiguity.get("candidate_ids", []) if i in tracks]
 
 
 def _subtitle_role_label(role: str) -> str:
@@ -7276,6 +7252,9 @@ def review_subtitle_source_variants(plans: List[EpisodePlan], profile: dict) -> 
 
     completed = True
     for role in roles:
+        if len({(_claim(p, t).region, _claim(p, t).role)
+                for p in plans for t in _subtitle_tracks_for_role_review(p, role)}) > 1:
+            continue
         for group in subtitle_variant_lineage_stats(plans, role, profile):
             variants = group["variants"]
             lineage = str(group["lineage_key"] or "source")
@@ -7332,16 +7311,25 @@ def review_subtitle_source_variants(plans: List[EpisodePlan], profile: dict) -> 
     return completed
 
 
+def _claim(plan, track):
+    return plan.track_identities.get(track.id) or _describe_track(track, plan, {})
+
+
 def ambiguity_signature(plan: EpisodePlan, ambiguity: dict) -> tuple:
     candidates = _ambiguity_candidates(plan, ambiguity)
-    detail = tuple((t.type, track_language(t), normalise_text(t.name), t.channels, t.default, t.forced) for t in candidates)
-    return (str(ambiguity.get("label") or ""), detail)
+    claims = [_claim(plan, t) for t in candidates]
+    keys = [i.scope_signature for i in claims]
+    if ambiguity.get("unresolved") or len(set(keys)) != len(keys):
+        keys = [i.signature for i in claims]
+    return ambiguity["label"], tuple(sorted(keys))
 
 
 def apply_ambiguity_choice(plan: EpisodePlan, ambiguity: dict, choice_index: Optional[int], keep_both: bool) -> bool:
     role = ambiguity_role(str(ambiguity.get("label") or ""))
     candidates = _ambiguity_candidates(plan, ambiguity)
     if not role or not candidates:
+        return False
+    if not keep_both and (choice_index is None or not 0 <= choice_index < len(candidates)):
         return False
     # Clear any earlier role/alternate from this ambiguity family.
     for key in list(plan.roles):
@@ -7351,19 +7339,18 @@ def apply_ambiguity_choice(plan: EpisodePlan, ambiguity: dict, choice_index: Opt
     plan.drop_tracks = [t for t in plan.drop_tracks if t.id not in candidate_ids]
 
     if keep_both:
-        selected = sorted(candidates, key=lambda t: t.id)
+        selected = candidates
         plan.roles[role] = selected[0]
         for idx, track in enumerate(selected[1:], start=1):
             plan.roles[f"{role}#alt{idx}"] = track
         plan.info.append(f"User resolved ambiguity by explicitly keeping all {len(selected)} candidates for {ambiguity['label']}")
     else:
-        if choice_index is None or choice_index < 0 or choice_index >= len(candidates):
-            return False
         chosen = candidates[choice_index]
         plan.roles[role] = chosen
         for track in candidates:
             if track.id != chosen.id:
                 plan.drop_tracks.append(track)
+                plan.excluded_ids.add(track.id)
         plan.info.append(f"User resolved ambiguity: {ambiguity['label']} → {chosen.name or f'track {chosen.id}'}")
 
     message = str(ambiguity.get("message") or "")
@@ -7831,6 +7818,9 @@ def apply_audio_source_family_preference(plans: List[EpisodePlan], role: str, fa
     lang = role.split(":", 1)[1] if ":" in role else ""
     for plan in plans:
         normal = _normal_audio_tracks_for_role(plan, role)
+        if any(_claim(plan, t).conflict for t in normal) or len({_claim(plan, t).region for t in normal}) > 1:
+            unresolved += 1
+            continue
         matches = [t for t in normal if audio_source_family_key(t) == family_key]
         if len(matches) != 1:
             if plan.source_json is not None:
@@ -7842,7 +7832,7 @@ def apply_audio_source_family_preference(plans: List[EpisodePlan], role: str, fa
         # and enforce the newly chosen batch preference consistently.
         all_lang_audio = [
             t for t in tracks_from_json(plan.source_json or {})
-            if t.type == "audio" and track_language(t) == lang
+            if t.type == "audio" and track_language(t) == lang and not _claim(plan, t).conflict
         ]
         plan.drop_tracks = [t for t in plan.drop_tracks if t.id == chosen.id or t.id not in {x.id for x in all_lang_audio}]
         plan.drop_tracks = [t for t in plan.drop_tracks if t.id != chosen.id]
@@ -7897,6 +7887,13 @@ def resolve_audio_consistency_ambiguities(plans: List[EpisodePlan], profile: dic
         occurrences = _role_ambiguities(plans, role)
         if not occurrences:
             continue
+        # Legacy family menus lack stream-level signatures. Classified plans
+        # use the complete semantic menu, including unnamed and partial tracks.
+        if any(p.track_identities for p in plans) or any(
+            not audio_source_family_key(t) or _claim(p, t).region or _claim(p, t).conflict
+            for p, ambiguity in occurrences for t in _ambiguity_candidates(p, ambiguity)
+        ):
+            continue
         total, families = audio_source_family_stats(plans, role)
         complete = [row for row in families if row.get("complete")]
         partial = [row for row in families if not row.get("complete")]
@@ -7907,7 +7904,7 @@ def resolve_audio_consistency_ambiguities(plans: List[EpisodePlan], profile: dic
         label = f"{LANG_DISPLAY.get(lang, lang)} audio"
 
         saved = _load_saved_audio_source_preference(profile, role) if reuse_saved_preferences else None
-        if saved:
+        if saved and not saved.get("signature"):
             wanted_key = str(saved.get("family_key") or "")
             matched = next((row for row in families if str(row.get("key")) == wanted_key), None)
             if matched and matched.get("complete"):
@@ -8007,110 +8004,195 @@ def resolve_audio_consistency_ambiguities(plans: List[EpisodePlan], profile: dic
             print(orange(f"◐ {unresolved} episode(s) did not contain one unique match for that source family and remain reviewable."))
     return deliberately_unresolved
 
+def _remember_semantic_choice(profile, role, identities, index):
+    sid = _series_id_from_profile(profile)
+    if not sid or not semantic.reusable(identities):
+        return
+    if input("Remember for this series with this exact candidate set? [y/N] ").strip().lower() not in {"y", "yes"}:
+        return
+    selected = identities[index]
+    key = _audio_source_preference_key(role) if role.startswith("audio:") else f"track_source_family:{role}"
+    try:
+        from kurina.storage import default_database
+        default_database().set_user_decision(sid, key, {
+            "signature": semantic.candidate_key(identities), "chosen": list(selected.signature),
+            "label": selected.track.name or selected.region, "family_key": selected.family,
+        })
+    except Exception as exc:
+        print(f"Could not save this decision. The current selection still applies ({exc}).")
+
+
+def _exclude_candidates(plan, ambiguity, candidates):
+    plan.excluded_ids.update(t.id for t in candidates)
+    plan.drop_tracks = dedupe_tracks([*plan.drop_tracks, *candidates])
+    plan.info.append(f"User explicitly excluded {ambiguity['label']}")
+    if ambiguity["message"] in plan.reviews:
+        plan.reviews.remove(ambiguity["message"])
+    plan.ambiguities.remove(ambiguity)
+
+
+def _can_exclude(plan, role, tracks, profile):
+    if tracks[0].type == "audio" and not any(k.startswith("audio:") for k in plan.roles):
+        return False
+    if not role:
+        return True
+    kind, lang = role.split(":")
+    required = profile.get("audio", {}).get("required", []) if kind == "audio" else (
+        profile.get("subtitles", {}).get("required_full", []) if kind == "sub_full" else [])
+    return lang not in {canonical_language_value(x) for x in required}
+
+
+def _vacant_roles(plan, track, profile):
+    claim = plan.track_identities[track.id]
+    slots = []
+    if track.type == "audio":
+        if claim.role == "dialogue":
+            slots = [("audio", lang) for lang in profile["audio"].get("order", [])]
+    elif claim.role != "commentary":
+        for kind, key in (("sub_full", "full_order"), ("sub_forced", "forced_order")):
+            if claim.role != "unknown" and (kind == "sub_forced") != (claim.role in {"forced", "songs/signs"}):
+                continue
+            slots.extend((kind, lang) for lang in profile["subtitles"].get(key, []))
+    roles = [f"{kind}:{canonical_language_value(lang)}" for kind, lang in slots]
+    roles = [r for r in roles if r not in plan.roles and not r.endswith(":")
+             and not any(ambiguity_role(a["label"]) == r for a in plan.ambiguities)]
+    return roles
+
+
+def _decision_scope():
+    answer = input("Scope [E]pisode / [S]eason / [C]ohort / [B]atch with matching tracks: ").strip().lower()
+    return {"s": "season", "c": "cohort", "b": "batch"}.get(answer, "episode")
+
+
+def _review_unknown(plan, ambiguity, track, profile, occurrences):
+    """Require confirmation and recheck slot availability on every matching file."""
+    print(ambiguity["message"])
+    roles = _vacant_roles(plan, track, profile)
+    for n, role in enumerate(roles, 1):
+        print(f"  {n} — Confirm and retain as {role}")
+    exclude = _can_exclude(plan, None, [track], profile)
+    if exclude:
+        print("  X — Explicitly exclude this track")
+    claim = _claim(plan, track)
+    matches = [(p, a) for p, a in occurrences if p is not plan
+               and sum(i.signature == claim.signature for i in p.track_identities.values()) == 1]
+    print(f"  Matching track shape in {len(matches)+1} file(s).")
+    answer = input("Choose a role, or 0 to leave unresolved: ").strip().lower()
+    if answer == "x" and exclude:
+        role = None
+    elif answer in {str(n) for n in range(1, len(roles)+1)}:
+        role = roles[int(answer)-1]
+    else:
+        return False
+    unique = sum(i.signature == claim.signature for i in plan.track_identities.values()) == 1
+    scope = _decision_scope() if matches and unique and not claim.conflict else "episode"
+    first = plan
+    for plan, ambiguity in [(first, ambiguity), *matches]:
+        if not semantic.in_scope(first, plan, scope):
+            continue
+        track = _ambiguity_candidates(plan, ambiguity)[0]
+        if role is None:
+            if not _can_exclude(plan, None, [track], profile):
+                continue
+            _exclude_candidates(plan, ambiguity, [track])
+        elif role not in _vacant_roles(plan, track, profile):
+            continue
+        else:
+            _confirm_track(plan, ambiguity, track, role)
+        if first is not plan:
+            occurrences.remove((plan, ambiguity))
+    return True
+
+
+def _confirm_track(plan, ambiguity, track, role):
+    plan.roles[role] = track
+    plan.ambiguities.remove(ambiguity)
+    plan.reviews.remove(ambiguity["message"])
+    plan.info.append(f"User confirmed track {track.id} as {role}")
+    kind, lang = role.split(":")
+    label = LANG_DISPLAY.get(lang, lang)
+    missing = f"{label} audio" if kind == "audio" else f"full {label} subtitle"
+    if kind != "sub_forced":
+        for messages, prefix in ((plan.reviews, "Missing required "), (plan.incomplete, "Missing ")):
+            if prefix + missing in messages:
+                messages.remove(prefix + missing)
+
+
 def resolve_batch_ambiguities(plans: List[EpisodePlan], profile: dict, *, reuse_saved_preferences: bool = True) -> bool:
-    """Resolve track-selection ties before any remux starts.
-
-    Returns True when no structured ambiguity remains. Other REVIEW reasons may
-    still block processing and are deliberately handled by the caller.
-    """
-    # Audio ambiguity benefits from wider batch context: source families that
-    # recur across an entire release are stronger evidence than exact per-file
-    # candidate signatures. Resolve those first, then keep the original exact
-    # signature workflow as the conservative fallback for anything left.
-    deliberately_unresolved_audio = resolve_audio_consistency_ambiguities(
-        plans, profile, reuse_saved_preferences=reuse_saved_preferences
-    )
-
-    groups: Dict[tuple, List[Tuple[EpisodePlan, dict]]] = {}
+    """Resolve only matching semantic sets. Never propagate local stream numbers."""
+    legacy = resolve_audio_consistency_ambiguities(plans, profile, reuse_saved_preferences=reuse_saved_preferences)
+    groups = {}
     for plan in plans:
         for ambiguity in list(plan.ambiguities):
-            role = ambiguity_role(str(ambiguity.get("label") or ""))
-            if role in deliberately_unresolved_audio:
+            if ambiguity_role(ambiguity["label"]) in legacy:
                 continue
             groups.setdefault(ambiguity_signature(plan, ambiguity), []).append((plan, ambiguity))
-    if not groups:
-        return True
 
-    print("\n" + "=" * 74)
-    print(" PRE-FLIGHT — RESOLVE TRACK AMBIGUITIES")
-    print("=" * 74)
-    print("Kurina will resolve these decisions before starting the batch. Nothing has been remuxed yet.")
-
-    for group_no, (_sig, occurrences) in enumerate(groups.items(), start=1):
-        # A prior source-family decision may already have resolved this group.
-        occurrences = [(p, a) for p, a in occurrences if a in p.ambiguities]
-        if not occurrences:
-            continue
-        first_plan, first_amb = occurrences[0]
-        candidates = _ambiguity_candidates(first_plan, first_amb)
-        print(f"\nAmbiguity {group_no}/{len(groups)} — {first_amb['label']}")
-        print(f"Found in {len(occurrences)} matching episode(s). Example: {episode_label(first_plan)}")
-        print(f"Example source: {first_plan.source.name}")
-        visible_names = [normalise_text(t.name) for t in candidates]
-        if len(visible_names) != len(set(visible_names)):
-            print(orange(
-                "◐ Some candidate track names are identical. Kurina is showing deeper technical/metadata evidence below; "
-                "do not choose by track number alone."
-            ))
-        for idx, track in enumerate(candidates, start=1):
-            _print_candidate(track, idx, first_plan)
-        print(f"      {len(candidates)+1} — Keep all candidates")
-        print("      0 — Leave unresolved / cancel batch")
-        raw = input("\nWhich would you like Kurina to keep? ").strip()
-        try:
-            number = int(raw)
-        except ValueError:
-            number = 0
-        if number == 0 or number > len(candidates) + 1:
-            print("Left unresolved. The batch will remain blocked until every ambiguity is resolved.")
-            continue
-        keep_both = number == len(candidates) + 1
-        choice_index = None if keep_both else number - 1
-
-        apply_all = True
-        if len(occurrences) > 1:
-            answer = input(f"Apply this choice to all {len(occurrences)} files with the same track pattern? [Y/n]: ").strip().lower()
-            apply_all = answer in {"", "y", "yes"}
-
-        if apply_all:
-            for plan, ambiguity in list(occurrences):
-                apply_ambiguity_choice(plan, ambiguity, choice_index, keep_both)
-            role = ambiguity_role(str(first_amb.get("label") or ""))
-            if role and role.startswith("sub_") and not keep_both and choice_index is not None:
-                chosen_track = candidates[choice_index]
-                _save_role_source_preference(profile, role, chosen_track)
-                family_key = subtitle_source_family_key(chosen_track)
-                propagated = _apply_subtitle_family_to_pending_ambiguities(plans, role, family_key)
-                print(green(
-                    f"✓ Remembered {chosen_track.name or 'selected track'} as the {display_series_name(profile)} "
-                    f"{first_amb['label']} source" + (f" and applied it to {propagated} additional episode(s)." if propagated else ".")
-                ))
-        else:
-            # First occurrence uses the decision already made; remaining files are
-            # asked independently so a batch can still become fully safe.
-            apply_ambiguity_choice(first_plan, first_amb, choice_index, keep_both)
-            for plan, ambiguity in occurrences[1:]:
-                candidates_i = _ambiguity_candidates(plan, ambiguity)
-                print(f"\n{episode_label(plan)} — {ambiguity['label']}")
-                for idx, track in enumerate(candidates_i, start=1):
-                    _print_candidate(track, idx)
-                print(f"      {len(candidates_i)+1} — Keep all candidates")
-                print("      0 — Leave unresolved")
-                raw_i = input("Choose: ").strip()
-                try:
-                    num_i = int(raw_i)
-                except ValueError:
-                    num_i = 0
-                if num_i == 0 or num_i > len(candidates_i)+1:
+    for signature, occurrences in groups.items():
+        while occurrences:
+            first, question = occurrences.pop(0)
+            tracks = _ambiguity_candidates(first, question)
+            if not tracks:
+                continue
+            role = ambiguity_role(question["label"])
+            print(f"\nPRE-FLIGHT — {question['label']} · {first.source.name}")
+            if question.get("unresolved"):
+                _print_candidate(tracks[0], 1, first)
+                if not _review_unknown(first, question, tracks[0], profile, occurrences):
+                    return False
+                continue
+            if not role:
+                continue
+            claims = [_claim(first, t) for t in tracks]
+            for n, claim in enumerate(claims, 1):
+                _print_candidate(claim.track, n, first)
+                coverage = sum(any(i.scope_signature == claim.scope_signature
+                                   for i in p.track_identities.values()) for p in plans)
+                note = "partial coverage, matching files only" if coverage < len(plans) else "available throughout"
+                prefs = profile.get("regional_preferences", {}).get(claim.language, [])
+                rank = regional_score(claim.track, claim.language, profile) if claim.region and prefs else None
+                print(f"          Eligible · regional score {rank if rank is not None else 'unranked'}")
+                if claim.family:
+                    print(f"          Source family · {claim.family}")
+                print(f"          Evidence · {', '.join(claim.evidence) or 'no metadata'}")
+                print(f"          {claim.language} · {claim.region or 'unknown region'} · {claim.role} · "
+                      f"region confidence {claim.region_confidence.value} · {coverage}/{len(plans)} {note}")
+            print(f"  {len(tracks)+1} — Keep all candidates")
+            allow_exclude = _can_exclude(first, role, tracks, profile)
+            if allow_exclude:
+                print("  X — Explicitly exclude these candidates")
+            raw = input("Choose a track, or 0 to leave unresolved: ").strip().lower()
+            exclude = raw == "x" and allow_exclude
+            if not exclude and raw not in {str(n) for n in range(1, len(tracks)+2)}:
+                return False
+            index = None if exclude else int(raw)-1
+            keep = index == len(tracks)
+            scope = "episode"
+            if occurrences and (keep or exclude or len(set(signature[1])) == len(tracks)):
+                scope = _decision_scope()
+            for plan, ambiguity in [(first, question), *occurrences.copy()]:
+                if not semantic.in_scope(first, plan, scope):
                     continue
-                apply_ambiguity_choice(plan, ambiguity, None if num_i == len(candidates_i)+1 else num_i-1, num_i == len(candidates_i)+1)
-
-    remaining = sum(len(p.ambiguities) for p in plans)
-    if remaining:
-        print(orange(f"\n◐ {remaining} ambiguity decision(s) remain unresolved."))
-        return False
-    print(green("\n✓ All track-selection ambiguities are resolved for this batch."))
-    return True
+                local = _ambiguity_candidates(plan, ambiguity)
+                if exclude:
+                    if not _can_exclude(plan, role, local, profile):
+                        continue
+                    _exclude_candidates(plan, ambiguity, local)
+                else:
+                    local_index = index
+                    if not keep and plan is not first:
+                        local_keys = [_claim(plan, t).scope_signature for t in local]
+                        if len(set(local_keys)) == len(local_keys):
+                            local_index = local_keys.index(claims[index].scope_signature)
+                        else:
+                            local_index = next(i for i, t in enumerate(local)
+                                               if _claim(plan, t).signature == claims[index].signature)
+                    apply_ambiguity_choice(plan, ambiguity, local_index, keep)
+                if plan is not first:
+                    occurrences.remove((plan, ambiguity))
+            if not keep and not exclude and (scope == "batch" or len(plans) == 1):
+                _remember_semantic_choice(profile, role, claims, index)
+    return not any(p.ambiguities for p in plans)
 
 
 def merge_legacy_manifests(manifest: dict, input_root: Path) -> int:

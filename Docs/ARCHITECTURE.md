@@ -369,3 +369,29 @@ The first milestone is under review.
 - **3H**. Carry selection identifiers through planning and Assessment Fix.
   Reconcile each file and track against verified results, explicit exclusions,
   outstanding review and failures. Preserve current remux safety boundaries.
+
+## v0.8.3 semantic track selection, 3D–3F under review
+
+Each EpisodePlan indexes observed audio and subtitle streams by local ID.
+TrackIdentity retains the original Track (codec, channels, title, raw tags
+and flags), language and region claims with separate confidence, evidence,
+role, conflict and source family. The application layer interprets metadata,
+compares preferences and matches scopes. Runtime supplies subtitle density,
+profile settings, database access and Terminal interaction.
+
+Classification accounts for retained tracks, unresolved evidence, candidates
+awaiting a choice and policy exclusions. An explicit choice updates the same
+roles, exclusions and review reasons used by the remux planner. The
+`track_dispositions` property derives the current state from those decisions.
+Phase 3H can reconcile this view with original selections and verified output.
+It does not establish a new batch verdict.
+
+A scope signature includes language, region, role, flags, codec, channels and
+lineage. A unique audio family may bridge contributor or master-year variants.
+Colliding families require variant comparison. Identical unresolved candidates
+cannot be individually propagated by index. Cohort matching additionally
+requires a common directory, season and release shape with only the episode
+ordinal masked. A confirmed series preference uses the existing Kurina.db
+user-decision keys and a stricter, order-independent set of variant signatures.
+A changed set, missing signature or ambiguous match cannot replay that choice
+on classified plans. Explicit subtitle variant restrictions remain separate.
