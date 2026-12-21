@@ -1,4 +1,5 @@
-KURINA v0.8.2 — DISCOVERY & MATCHING PIPELINE
+KURINA v0.8.3-rc1 — UNRELEASED
+For native acceptance follow Docs/ACCEPTANCE v0.8.3.md. The v0.8.2 notes below describe the previous release.
 =============================================
 
 Kurina v0.8.2 extends the v0.8 Evidence / Confidence / Resolution foundation

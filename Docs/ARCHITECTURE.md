@@ -336,10 +336,10 @@ ordinal corresponds to a real episode in the selected series/order.
 
 The protected remux execution core remains downstream and unchanged.
 
-## v0.8.3 proposed resolution flow
+## v0.8.3 resolution flow
 
 See the [baseline audit](IDENTITY_AUDIT_v0.8.3.md) for reproduction limits.
-The first milestone is under review.
+3A–3H are implemented in v0.8.3-rc1. Native real-media acceptance is pending.
 
 1. Discovery snapshots paths before profile filtering. Media observations
    remain available even when no grammar matches. Group by parent directory,
@@ -397,7 +397,7 @@ user-decision keys and a stricter, order-independent set of variant signatures.
 A changed set, missing signature or ambiguous match cannot replay that choice
 on classified plans. Explicit subtitle variant restrictions remain separate.
 
-## v0.8.3 presentation and integrity (3G–3H, under review)
+## v0.8.3 presentation and integrity (3G–3H)
 
 `application.presentation` projects raw season and episode labels into an
 inspectable prefix, display title and portable filename component. The

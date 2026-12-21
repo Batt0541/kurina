@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kurina v0.8.2
+"""Kurina v0.8.3-rc1
 
 Conservative MKV normaliser for macOS + MKVToolNix.
 
@@ -112,7 +112,7 @@ from kurina.domain.recovery import (
 )
 
 APP_NAME = "Kurina"
-APP_VERSION = "0.8.2"
+APP_VERSION = "0.8.3-rc1"
 LEGACY_APP_NAME = "Media Automator"
 
 MKVMERGE_CANDIDATES = [

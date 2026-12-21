@@ -1,4 +1,4 @@
-KURINA v0.8.2 — PROFILE GUIDE
+KURINA v0.8.3-rc1 — PROFILE GUIDE
 ===========================
 
 Profiles describe SERIES RULES. Persistent SERIES STATE belongs in Kurina.db.

@@ -1,4 +1,5 @@
-Kurina v0.8.3 — unreleased, 3A–3F checkpointed, 3G–3H under review
+Kurina v0.8.3-rc1 — unreleased, 3A–3H implemented
+Synthetic acceptance complete. Native real-media acceptance pending.
 
 3A  Separate release labels and technical metadata from series candidates.
     Compare filename consensus with path, year and provider alias evidence.

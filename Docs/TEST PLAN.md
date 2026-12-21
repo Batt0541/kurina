@@ -347,7 +347,7 @@ Regression coverage must validate principles, not only one filename:
 - Protected processing functions remain source-identical to the uploaded v0.8.1
   baseline.
 
-## v0.8.3 first milestone under review
+## v0.8.3 first milestone regressions
 
 Run `python -m pytest tests/test_v083.py`, the complete suite and
 `bash scripts/release.sh --check`. The new fixtures are synthetic filenames,
@@ -408,3 +408,5 @@ identity and track suites. The output probes use synthetic metadata.
 
 Before release, verify actual streams, attachments, playback, managed
 destinations and Assessment Fix on representative media and native macOS.
+
+Native acceptance for unreleased v0.8.3-rc1 is pending. Follow the [real-media guide](ACCEPTANCE%20v0.8.3.md).

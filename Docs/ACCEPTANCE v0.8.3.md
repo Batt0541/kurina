@@ -1,0 +1,96 @@
+# Kurina v0.8.3-rc1 — native macOS acceptance
+
+Unreleased. Phases 3A–3H are implemented and synthetic acceptance is complete.
+Native real-media acceptance is pending. Base commit
+`32b40e673e973c7b0bd8fe6276963b261a942ded` plus the RC preparation files.
+
+## Run Kurina
+
+1. Unzip the candidate into a new local folder. Keep v0.8.2 separate.
+   Use your normal Kurina Python and MKVToolNix setup. Record macOS version,
+   active profile, provider order, regional preferences and any remembered
+   decisions. Settings and report storage can be shared across builds.
+2. Open **RUN_KURINA.command**. Confirm **KURINA v0.8.3-rc1**. Test one
+   collection per session. Use the original source folder, a downloaded
+   batch scope and a fresh, separate local destination for each collection.
+   Keep the source read-only. Do not approve in-place renames or overwrite
+   earlier results. If the planned destination already contains files, stop.
+3. Assess first, then use normal Remux on the same selection. Save any ASK
+   prompts, decisions and warnings. Stop before processing if identities,
+   planned omissions or paths are unsafe. Save the original assessment before
+   any reassessment. Keep the final integrity report and processing log.
+   Save Terminal scrollback with Command-S per run. Redact secrets before sharing.
+4. Check the original denominator even if using Assessment Fix. A smaller
+   successful queue cannot certify omitted files. Record failures as observed.
+
+## Collection checks
+
+**Saint Seiya — Hades.** Select the parent of Season 4 - Hades Chapter - Sanctuary
+(13), Season 5 - Hades Chapter - Inferno (12) and Season 6 - Hades Chapter -
+Elysion (6). Require 31 selected, 31 identities and 31 accounted for, with
+13/13, 12/12 and 6/6 verified for a clean run. Inspect every audio and
+subtitle disposition. Insufficient language evidence must prompt review.
+Confirm verified French/full ASS only for compatible cohort or season matches.
+Check retained ASS, fonts and other attachments. Expect
+`Season 4 - Hades Chapter - Sanctuary/Saint Seiya s04e02 - Lamentation Triad.mkv`
+without a repeated season label.
+
+**Cyberpunk: Edgerunners.** Expect Cyberpunk Edgerunners without [Judas],
+automatic provider matching when supported and S02E01–S02E10 even without
+season folders. Check all Spanish alternatives and the configured Spain
+preference. If SPA is evidenced as es-ES and SPA-LA as es-419, expect automatic
+Spain selection. Generic SPA must prompt a choice. Record the intended source
+ID per file and the disposition of each alternative. Require 10/10 and verify
+the intended audio payload below.
+
+**THE GHOST IN THE SHELL.** Expect the exact series name without [Ironclad]
+and S01E01–S01E10. An untranslated unselected Special may warn but must not
+block 10/10. If a selected title is missing, keep its identity and require
+naming review only there. Record that partial result. Mark any provider case
+not encountered as unobserved.
+
+## Collect local evidence
+
+In Terminal type `cd `, drag in the unzipped RC folder and press Return.
+Use a new evidence folder outside the repository. Replace each quoted path
+with the actual collection root. Finder drag-and-drop also supplies paths.
+Run each comparison only after outputs exist.
+
+```bash
+E=$(mktemp -d "$HOME/Desktop/Kurina-RC1.XXXXXX")
+open "$E"
+python3 -m scripts.v083_acceptance ass "/source/Hades" "/output/Hades" > "$E/Hades.json"
+python3 -m scripts.v083_acceptance audio "/source/Cyberpunk" "/output/Cyberpunk" > "$E/Cyberpunk.json"
+python3 -m scripts.v083_acceptance inventory "/source/Ghost" "/output/Ghost" > "$E/Ghost.json"
+open "$HOME/Library/Application Support/Kurina/Reports"
+```
+
+The helper scans separate MKV trees recursively. Use only this run's files.
+Check source/output counts (31, 10, 10) and investigate extras, skipped
+symlinks or missing files. An error or empty JSON means incomplete evidence.
+Use the same MKVToolNix installation for both sides. Ensure mkvmerge and
+mkvextract are on PATH and temporary space is available for the largest
+extracted track. The helper extracts one track at a time into a temporary
+directory removed on normal exit or handled failure. It never uploads files.
+
+- For each retained ASS, require a SHA-256 match to the correct output
+  episode and track under `matches`. Both sides use ordinary mkvextract ASS
+  export, comparing the same representation including event timing. Investigate
+  unequal exports before attributing loss. Preserve mismatch evidence.
+- Audio mode hashes all audio with mkvextract --fullraw (including codec
+  private data). Check the intended Spanish source against the installed ID.
+  Unselected alternatives need not match. Multiple identical payloads cannot
+  prove which copy was used. A hash alone does not establish language or sync.
+- Require `same_attachment_inventory` for the relevant matches. Compare names,
+  MIME types, sizes and multiplicities. This does not certify font bytes or
+  rendering. Spot-check playback, subtitle timing and audio on the Mac.
+
+## Return one evidence ZIP
+
+In the open evidence folder add per-series subfolders with the saved Terminal
+logs, Assessment HTML, Processing log, final integrity report and Technical
+diagnostics from the matching run under Reports. Include the three JSON files,
+a short note with RC version, candidate ZIP checksum, environment and decisions,
+and any failure messages. Review paths, credentials and private metadata.
+Exclude all media, extracted tracks, fonts, caches and databases. In Finder
+choose Compress on the evidence folder and return only that ZIP for review.

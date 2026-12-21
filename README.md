@@ -54,14 +54,10 @@ The latest packaged v0.8.2 build records **204 automated tests** passing. Histor
 
 No open-source licence has been selected for Kurina yet. A `LICENSE` file should be added before treating the repository as an open-source distribution.
 
-### v0.8.3 development status
+### Kurina v0.8.3-rc1 (unreleased)
 
-Identity resolution phases 3A–3C are checkpointed. Multiple season and release
-groups can contribute episode identities. Missing provider titles are reported
-for the affected selections. See the [audit](Docs/IDENTITY_AUDIT_v0.8.3.md)
-and [test matrix](Docs/TEST%20PLAN.md). Semantic track review
-(3D–3F) is checkpointed. Presentation and selection integrity (3G–3H)
-are under review. A titled season folder can carry a repeated season prefix
-without changing episode identity. Final integrity checks the original
-selection, including files outside Assessment Fix. Unknown streams require
-a decision even when every queued operation succeeded.
+Phases 3A–3H are implemented. Synthetic acceptance is complete. Native
+real-media acceptance is pending. Follow the [macOS acceptance guide](Docs/ACCEPTANCE%20v0.8.3.md).
+See the [identity audit](Docs/IDENTITY_AUDIT_v0.8.3.md) and [test matrix](Docs/TEST%20PLAN.md).
+Final integrity covers the original selection, including files outside
+Assessment Fix. Unknown streams require a decision even after successful remux.
