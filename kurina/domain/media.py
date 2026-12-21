@@ -99,6 +99,8 @@ class TitleDB:
     by_absolute: Dict[int, Tuple[int, int, str]] = field(default_factory=dict)
     by_season_episode: Dict[Tuple[int, int], str] = field(default_factory=dict)
     source: str = "none"
+    provider_issues: Dict[Tuple[int, int], str] = field(default_factory=dict)
+    conflicting_absolutes: set[int] = field(default_factory=set)
 
 @dataclass(frozen=True)
 class ExpectedEpisode:

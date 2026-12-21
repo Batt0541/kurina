@@ -59,7 +59,9 @@ from kurina.application.media_identity import (
     MediaKindInference,
     build_media_kind_inference as _app_build_media_kind_inference,
 )
+from kurina.application.provider_scope import corroborates_selection, index_order, presentation_title
 from kurina.application.series import (
+    explicit_pairs, filename_hint, filename_consensus,
     clean_series_identity_text as _app_clean_series_identity_text,
     collect_path_identity_hints as _app_collect_path_identity_hints,
     folder_identity_hint as _app_folder_identity_hint,
@@ -272,8 +274,9 @@ def discovery_manifest_for_folder(folder: Path, files: Optional[List[Path]] = No
 def print_discovery_manifest(manifest: DiscoveryManifest) -> None:
     print("\nDISCOVERY")
     print(f"  Media files: {manifest.media_file_count}")
-    grammar = manifest.episode_grammar
-    if grammar is not None:
+    if manifest.grammars:
+        print(f"  Grammar coverage: {manifest.grammar_coverage}/{manifest.media_file_count}")
+    for grammar in manifest.grammars:
         print(f"  Batch grammar: {grammar.common_template}")
         values = sorted(set(grammar.episode_numbers.values()))
         if values:
@@ -283,8 +286,8 @@ def print_discovery_manifest(manifest: DiscoveryManifest) -> None:
             )
         for reason in grammar.reasons[:3]:
             print(f"  ✓ {reason}")
-    else:
-        print("  No single repeated episode-ordinal grammar was inferred from filenames.")
+    if not manifest.grammars:
+        print("  No repeated episode-ordinal grammar was inferred from filenames.")
 
 
 def build_media_kind_inference_for_folder(script_dir: Path, folder: Path) -> MediaKindInference:
@@ -331,6 +334,7 @@ def print_media_kind_inference(inference: MediaKindInference) -> None:
 
 def resolve_media_kind_for_folder(script_dir: Path, folder: Path) -> Optional[MediaKind]:
     """Resolve Series vs Movie only after the collection-first discovery pass."""
+    _DISCOVERY_MANIFEST_CACHE.pop(_discovery_root_key(folder), None)
     manifest = discovery_manifest_for_folder(folder)
     print_discovery_manifest(manifest)
     inference = build_media_kind_inference_for_folder(script_dir, folder)
@@ -793,60 +797,11 @@ def _clean_series_identity_text(value: str) -> Tuple[str, str]:
 
 
 def series_identity_from_filename(path: Path) -> Optional[SeriesIdentityHint]:
-    """Extract explicit series identity that appears before an episodic token.
-
-    Examples:
-      Sugar (2024) - S02E01 - Home Away from Home.mkv -> Sugar / 2024
-      Show.Name.S01E03.1080p.mkv                    -> Show Name
-
-    This is deliberately conservative: filenames such as "Episode 1.mkv" do
-    not invent a series identity.
-    """
-    stem = path.stem
-    token = re.search(r"(?i)(?<!\w)(?:s\d{1,3}e\d{1,4}|\d{1,3}x\d{1,4})(?!\w)", stem)
-    if not token:
-        return None
-    prefix = stem[:token.start()].strip(" ._-[]()")
-    title, year = _clean_series_identity_text(prefix)
-    key = _series_identity_key(title)
-    if not key or _app_is_generic_series_context(key):
-        return None
-    if re.fullmatch(r"(?i)(?:episode|ep|season|series|show)(?:\s+\d+)?", title.strip()):
-        return None
-    return SeriesIdentityHint(title=title, year=year, source="filename", matches=1, total=1, confidence=0.98, kind=EvidenceKind.FILENAME, path=path)
+    return filename_hint(path)
 
 
 def infer_series_identity_from_media(folder: Path) -> Optional[SeriesIdentityHint]:
-    """Return the strongest repeated filename identity across a selected batch."""
-    media = discover_media_files(folder, limit=250)
-    if not media:
-        return None
-    buckets: Dict[str, Dict[str, Any]] = {}
-    for path in media:
-        hint = series_identity_from_filename(path)
-        if not hint:
-            continue
-        key = _series_identity_key(hint.title)
-        row = buckets.setdefault(key, {"title": hint.title, "years": {}, "count": 0})
-        row["count"] += 1
-        if hint.year:
-            row["years"][hint.year] = row["years"].get(hint.year, 0) + 1
-    if not buckets:
-        return None
-    ordered = sorted(buckets.values(), key=lambda r: r["count"], reverse=True)
-    top = ordered[0]
-    second = ordered[1]["count"] if len(ordered) > 1 else 0
-    count = int(top["count"]); total = len(media)
-    coverage = count / max(1, total)
-    # Require consensus for a batch. A single selected episode with an explicit
-    # title is still useful because there is no competing local evidence.
-    if total > 1 and (coverage < 0.60 or count <= second):
-        return None
-    year = ""
-    if top["years"]:
-        year = sorted(top["years"].items(), key=lambda kv: kv[1], reverse=True)[0][0]
-    confidence = min(0.995, 0.90 + coverage * 0.095)
-    return SeriesIdentityHint(str(top["title"]), year, "filename-consensus", count, total, confidence, EvidenceKind.FILENAME_CONSENSUS, folder, 0)
+    return filename_consensus(folder, discovery_manifest_for_folder(folder).files)
 
 
 def _folder_identity_hint(folder: Path) -> Optional[SeriesIdentityHint]:
@@ -1298,7 +1253,11 @@ def _tvdb_series_result_titles(item: dict) -> List[str]:
     for key in ("name_translated", "nameTranslated"):
         if str(item.get(key) or "").strip():
             values.append(str(item.get(key)))
-    values.extend(str(x) for x in item.get("aliases", []) if str(x).strip())
+    aliases = item.get("aliases") or []
+    for alias in ([aliases] if isinstance(aliases, str) else aliases):
+        name = alias.get("name") if isinstance(alias, dict) else alias
+        if isinstance(name, str) and name.strip():
+            values.append(name)
     values.extend(_translation_named_values(item.get("translations"), "eng"))
     return [v for v in values if v.strip()]
 
@@ -1336,9 +1295,14 @@ def _tvdb_series_identity_score(item: dict, hint: SeriesIdentityHint) -> float:
     return max(0.0, min(1.05, score))
 
 
-def choose_tvdb_series_from_identity(results: List[dict], hint: SeriesIdentityHint) -> Optional[dict]:
+def choose_tvdb_series_from_identity(results: List[dict], hint: SeriesIdentityHint,
+                                     *, files: Iterable[Path] = ()) -> Optional[dict]:
     """Choose a unique provider identity from exact or strongly convergent evidence."""
     wanted = _series_identity_key(hint.title)
+    if not wanted:
+        return None
+    results = [item for item in results if str(item.get("_entity_type") or item.get("type")
+                                              or "series").casefold() == "series"]
     exact: List[dict] = []
     for item in results:
         if not any(_series_identity_key(name) == wanted for name in _tvdb_series_result_titles(item)):
@@ -1354,6 +1318,9 @@ def choose_tvdb_series_from_identity(results: List[dict], hint: SeriesIdentityHi
         # want to explain why a non-exact match was accepted.
         return exact[0]
 
+    if exact:
+        return None  # Equal names need disambiguation even if one has richer metadata.
+    pairs = {pair for path in files for pair in explicit_pairs(path.stem)}
     ranked: List[Tuple[float, dict]] = []
     for item in results:
         score = _tvdb_series_identity_score(item, hint)
@@ -1368,6 +1335,8 @@ def choose_tvdb_series_from_identity(results: List[dict], hint: SeriesIdentityHi
     # exact spelling. The margin prevents fuzzy provider noise from winning.
     if top_score >= 0.84 and (top_score - second >= 0.08 or len(ranked) == 1):
         selected = dict(top)
+        if corroborates_selection(top, pairs):
+            selected["_identity_corroborated_pairs"] = len(pairs)
         selected["_identity_match_score"] = round(top_score, 3)
         selected["_identity_match_mode"] = "combined provider title/alias evidence"
         return selected
@@ -1417,7 +1386,7 @@ def resolve_series_from_folder_path_context(
             results = tvdb_search_series(token, hint.title, limit=50)
         except Exception:
             continue
-        selected = choose_tvdb_series_from_identity(results, hint)
+        selected = choose_tvdb_series_from_identity(results, hint, files=discovery_manifest_for_folder(folder).files)
         if selected is None:
             continue
         name = str(selected.get("name") or selected.get("title") or hint.title)
@@ -1545,34 +1514,7 @@ def title_db_from_tvdb_cache(cache_path: Path, order_key: str = "official") -> T
         selected = orders.get("official", [])
         order_key = "official"
     absolute = orders.get("absolute", [])
-    result = TitleDB(source=f"TheTVDB cache: {cache_path.name} · {order_key}")
-
-    selected_by_id: Dict[int, Tuple[int, int, str]] = {}
-    for item in selected:
-        try:
-            eid = int(_episode_field(item, "id"))
-            season = int(_episode_field(item, "seasonNumber", "season", default=0) or 0)
-            episode = int(_episode_field(item, "number", "episodeNumber", default=0) or 0)
-        except (TypeError, ValueError):
-            continue
-        if season < 0 or episode <= 0:
-            continue
-        title = str(_episode_field(item, "name", default="") or "").strip()
-        selected_by_id[eid] = (season, episode, title)
-        result.by_season_episode[(season, episode)] = title
-
-    for item in absolute if isinstance(absolute, list) else []:
-        try:
-            eid = int(_episode_field(item, "id"))
-            absolute_no = int(_episode_field(item, "number", "episodeNumber", default=0) or 0)
-        except (TypeError, ValueError):
-            continue
-        if absolute_no <= 0:
-            continue
-        selected_row = selected_by_id.get(eid)
-        if selected_row:
-            result.by_absolute[absolute_no] = selected_row
-    return result
+    return index_order(selected, absolute, f"TheTVDB cache: {cache_path.name} · {order_key}")
 
 
 def load_titles(script_dir: Path, profile: dict) -> TitleDB:
@@ -1962,11 +1904,7 @@ def _apply_episode_inference_mapping(
     plan: EpisodePlan,
     episode_inference: Optional[EpisodeBatchInference],
 ) -> bool:
-    """Apply one v0.8 batch inference only when explicit parsing could not.
-
-    The inference engine proposes a baseline and tests it against provider data.
-    It never overrides an explicit SxxEyy/show-token identity.
-    """
+    """Apply the shared episode claim or surface its scoped contradictions."""
     if episode_inference is None:
         return False
     mapping = episode_inference.mapping_for(source)
@@ -2038,6 +1976,17 @@ def identify_episode(source: Path, profile: dict, titles: TitleDB, plan: Episode
     plex_pair = apply_season_alias(source, raw_pair, profile, plan)
     alias_used = raw_pair is not None and plex_pair is not None and raw_pair != plex_pair
 
+    mapping = episode_inference.mapping_for(source) if episode_inference else None
+    if len(set(explicit_pairs(source.stem))) > 1:
+        plan.reviews.append("Conflicting explicit episode identifiers. Verify the source numbering.")
+        return
+    if mapping and not alias_used and mapping.resolution.action is not ResolutionAction.AUTO:
+        _apply_episode_inference_mapping(source, plan, episode_inference)
+        return
+    if mapping and not alias_used and mapping.identity.season is not None:
+        # Apply the same structural evidence before weaker profile show-token guesses.
+        _apply_episode_inference_mapping(source, plan, episode_inference)
+        plex_pair = (mapping.identity.season, mapping.identity.episode)
     if mode == "absolute" and plex_pair is not None:
         plan.identity.season, plan.identity.episode = plex_pair
         plan.identity.title = titles.by_season_episode.get(plex_pair, "")
@@ -2124,7 +2073,7 @@ def identify_episode(source: Path, profile: dict, titles: TitleDB, plan: Episode
         and plan.identity.season is not None
         and plan.source_season != plan.identity.season
     ):
-        if plan.identity.absolute is not None:
+        if plan.identity.absolute is not None and not explicit_pairs(source.stem):
             # Absolute-numbered anime releases often use release/arc "Season"
             # folders that do not match TheTVDB's official season boundaries.
             # The verified absolute -> official mapping is authoritative here.
@@ -2136,7 +2085,13 @@ def identify_episode(source: Path, profile: dict, titles: TitleDB, plan: Episode
                 f"Source folder suggests Season {plan.source_season:02d}, but episode identity maps to Season {plan.identity.season:02d} in the selected episode order"
             )
 
-    if profile.get("titles", {}).get("required", False) and not plan.identity.title:
+    pair = plan.identity.season, plan.identity.episode
+    if pair in titles.provider_issues:
+        plan.metadata_issues.append(
+            f"S{pair[0]:02d}E{pair[1]:02d}: {titles.provider_issues[pair]}. "
+            "Review this episode's metadata or refresh its provider order."
+        )
+    elif profile.get("titles", {}).get("required", False) and not plan.identity.title:
         if plan.identity.absolute is not None:
             plan.metadata_issues.append(f"Absolute episode {plan.identity.absolute} is missing from the title database/cache")
         else:
@@ -3571,7 +3526,8 @@ def fetch_tvdb_order(token: str, series_id: int, season_type: str, language: str
                 eid = int(episode.get("id"))
             except (TypeError, ValueError):
                 eid = None
-            key = eid if eid is not None else json.dumps(episode, sort_keys=True, default=str)
+            key = ((eid, str(episode.get("seasonNumber")), str(episode.get("number")))
+                   if eid is not None else json.dumps(episode, sort_keys=True, default=str))
             if key in seen_ids:
                 continue
             seen_ids.add(key)
@@ -3762,7 +3718,8 @@ def fetch_tvdb_episode_presentation_title(token: str, episode_id: int, language:
     return ""
 
 
-def enforce_latin_episode_presentation_titles(token: str, orders: Dict[str, List[dict]], language: str = "eng") -> None:
+def enforce_latin_episode_presentation_titles(token: str, orders: Dict[str, List[dict]], language: str = "eng",
+                                               *, warnings: Optional[List[str]] = None) -> None:
     """Resolve original-script TVDB episode names to English/Latin presentation titles."""
     rows_by_id: Dict[int, List[dict]] = {}
     official_rows = orders.get("official", []) if isinstance(orders.get("official", []), list) else []
@@ -3777,6 +3734,8 @@ def enforce_latin_episode_presentation_titles(token: str, orders: Dict[str, List
                 eid = int(_episode_field(row, "id"))
             except (TypeError, ValueError):
                 continue
+            if warnings is not None:
+                row.setdefault("_kurina_provider_name", row.get("name"))
             rows_by_id.setdefault(eid, []).append(row)
 
     unresolved: List[Tuple[int, str]] = []
@@ -3810,11 +3769,15 @@ def enforce_latin_episode_presentation_titles(token: str, orders: Dict[str, List
         if not title:
             original = str(_episode_field(ordered_rows[0], "name", default="") or "").strip() if ordered_rows else ""
             unresolved.append((eid, original))
+            if warnings is not None:
+                warnings.append(f"TVDB {eid}: presentation title unavailable")
+                for row in rows:
+                    row["name"] = ""
             continue
         for row in rows:
             row["name"] = title
 
-    if unresolved:
+    if unresolved and warnings is None:
         examples = ", ".join(f"TVDB {eid}: {title or '(untitled)'}" for eid, title in unresolved[:5])
         more = f" (+{len(unresolved)-5} more)" if len(unresolved) > 5 else ""
         raise RuntimeError(
@@ -3830,7 +3793,7 @@ def _order_rows_need_latin_refresh(rows: Any) -> bool:
         if not isinstance(row, dict):
             continue
         title = str(_episode_field(row, "name", default="") or "").strip()
-        if title and not _is_latin_presentation_text(title):
+        if not title or not _is_latin_presentation_text(title):
             return True
     return False
 
@@ -3890,7 +3853,7 @@ def update_profile_metadata(script_dir: Path, profile: dict, token: str) -> Path
             orders[season_type] = rows
             suffix = " (named-order fallback)" if used_named_fallback else ""
             print(f" {len(rows)} episodes{suffix}")
-        elif season_type == "official":
+        elif season_type == "official" and resolved_episode_order(profile) == "official":
             print(" FAILED")
             if direct_error:
                 raise direct_error
@@ -3900,8 +3863,15 @@ def update_profile_metadata(script_dir: Path, profile: dict, token: str) -> Path
         else:
             print(" unavailable")
 
+    if not orders or ("official" not in orders and resolved_episode_order(profile) not in orders):
+        raise RuntimeError("TheTVDB returned neither selected nor official episode data")
+
     # Presentation boundary: English first; Latin/romaji is acceptable.
-    enforce_latin_episode_presentation_titles(token, orders, language)
+    title_warnings: List[str] = []
+    enforce_latin_episode_presentation_titles(token, orders, language, warnings=title_warnings)
+    if title_warnings:
+        print(f"WARNING: {len(title_warnings)} provider episode title(s) unavailable. "
+              "Only affected selected episodes need naming review.")
 
     # Alternate/flexible season endpoints may return original-language titles.
     # Use the translated normal order as the canonical English title source while
@@ -3982,6 +3952,7 @@ def update_profile_metadata(script_dir: Path, profile: dict, token: str) -> Path
         },
         "season_types": season_types_meta,
         "season_names": season_names,
+        "presentation_warnings": title_warnings,
         "orders": orders,
     }
     cache_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -4318,8 +4289,7 @@ def create_generated_profile(script_dir: Path, search_result: dict, library_name
     aliases: List[str] = [name]
     if library_name.strip():
         aliases.append(library_name.strip())
-    aliases.extend(str(x) for x in search_result.get("aliases", []) if str(x).strip())
-    aliases.extend(_translation_named_values(search_result.get("translations"), "eng"))
+    aliases.extend(_tvdb_series_result_titles(search_result))
     dedup_aliases: List[str] = []
     seen_aliases = set()
     for alias in aliases:
@@ -4435,7 +4405,7 @@ def resolve_series_from_filename_evidence(script_dir: Path, folder: Path, *, req
         return None, hint
 
     results = tvdb_search_series(token, hint.title, limit=50)
-    selected = choose_tvdb_series_from_identity(results, hint)
+    selected = choose_tvdb_series_from_identity(results, hint, files=discovery_manifest_for_folder(folder).files)
     if selected is not None:
         name = str(selected.get("name") or selected.get("title") or hint.title)
         year = _tvdb_series_result_year(selected) or hint.year
@@ -4563,35 +4533,19 @@ def ensure_profile_cache(script_dir: Path, profile: dict, token: Optional[str] =
             cached = json.loads(path.read_text(encoding="utf-8"))
             rows = cached.get("orders", {}).get(wanted_order, [])
             official_rows = cached.get("orders", {}).get("official", [])
-            stale_script_titles = _order_rows_need_latin_refresh(rows) or _order_rows_need_latin_refresh(official_rows)
-            if isinstance(rows, list) and rows and not stale_script_titles:
+            # A usable order establishes identity even with incomplete titles.
+            # Legacy caches are filtered by index_order when building plans.
+            if _order_rows_need_latin_refresh(rows):
+                print("WARNING: Some cached titles require episode-specific naming review.")
+            if isinstance(rows, list) and rows:
                 return True
-            if not require_selected_order and isinstance(official_rows, list) and official_rows and not stale_script_titles:
+            if not require_selected_order and isinstance(official_rows, list) and official_rows:
                 if policy != "auto":
                     print(orange(
                         f"\n◐ Selected {episode_order_label(profile, policy, cached)} metadata is unavailable. "
                         "Assessment will use TheTVDB's normal/Aired representation for this run."
                     ))
                 return True
-            if stale_script_titles:
-                print(orange(
-                    "\n◐ Cached episode titles contain non-Latin script. "
-                    "Kurina will refresh English/romaji presentation metadata before continuing."
-                ))
-                try:
-                    token = token or get_tvdb_token()
-                    updated_path = update_profile_metadata(script_dir, profile, token)
-                    updated = json.loads(updated_path.read_text(encoding="utf-8"))
-                    refreshed_rows = updated.get("orders", {}).get(wanted_order, [])
-                    refreshed_official = updated.get("orders", {}).get("official", [])
-                    if isinstance(refreshed_rows, list) and refreshed_rows and not _order_rows_need_latin_refresh(refreshed_rows):
-                        return True
-                    if not require_selected_order and isinstance(refreshed_official, list) and refreshed_official and not _order_rows_need_latin_refresh(refreshed_official):
-                        return True
-                    return False
-                except Exception as exc:
-                    print(f"ERROR refreshing Latin presentation titles: {exc}")
-                    return False
             print(f"\nThe cached TheTVDB metadata for {profile['profile_name']} does not contain the selected {episode_order_label(profile, policy, cached)}.")
         except Exception:
             cached = {}
@@ -5937,7 +5891,7 @@ def expected_episode_catalog(script_dir: Path, profile: dict) -> Tuple[Dict[Tupl
             continue
         if season <= 0 or episode <= 0:
             continue
-        title = str(_episode_field(item, "name", default="") or "").strip()
+        title = presentation_title(item.get("name"))
         aired_raw = _episode_field(item, "aired", "firstAired", "airDate", "date", default="")
         aired = str(aired_raw or "").strip()
         try:

@@ -77,6 +77,12 @@ class DiscoveryManifest:
     media: List[MediaObservation] = field(default_factory=list)
     episode_grammar: Optional[BatchFilenameGrammar] = None
     observations: List[str] = field(default_factory=list)
+    episode_grammars: Tuple[BatchFilenameGrammar, ...] = ()
+
+    @property
+    def grammars(self) -> Tuple[BatchFilenameGrammar, ...]:
+        """Include legacy single-grammar manifests without restricting modern coverage."""
+        return self.episode_grammars or ((self.episode_grammar,) if self.episode_grammar else ())
 
     @property
     def files(self) -> List[Path]:
@@ -87,13 +93,19 @@ class DiscoveryManifest:
         return len(self.media)
 
     def episode_ordinal_for(self, path: Path) -> Optional[int]:
-        if self.episode_grammar is None:
-            return None
-        return self.episode_grammar.number_for(path)
+        try:
+            key = path.resolve()
+        except OSError:
+            key = path
+        for grammar in self.grammars:
+            value = grammar.episode_numbers.get(key)
+            if value is not None:
+                return value
+        return None
 
     @property
     def grammar_coverage(self) -> int:
-        return self.episode_grammar.covered_files if self.episode_grammar else 0
+        return sum(g.covered_files for g in self.grammars)
 
 
 __all__ = [

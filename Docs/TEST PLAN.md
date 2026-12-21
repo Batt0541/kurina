@@ -346,3 +346,24 @@ Regression coverage must validate principles, not only one filename:
 - Historical v0.5–v0.8.1 regressions remain green.
 - Protected processing functions remain source-identical to the uploaded v0.8.1
   baseline.
+
+## v0.8.3 first milestone under review
+
+Run `python -m pytest tests/test_v083.py`, the complete suite and
+`bash scripts/release.sh --check`. The new fixtures are synthetic filenames,
+empty directory entries and local provider doubles.
+
+| Selection | Expected evidence |
+|---|---|
+| Saint Seiya Hades | 31 selected and resolved, 13 in S04, 12 in S05, 6 in S06 |
+| Ghost in the Shell | Clean title, 10/10 despite untranslated Special, only E05 affected if its title is missing |
+| Cyberpunk Edgerunners | Clean alias, S02E01–10 in all three profile modes |
+| Albator 84 and DBGT | 22 marked ordinals and 64 numeric absolute identities |
+| Mixed and partial | Reversal invariant, multiple grammars per season, unexplained files retained |
+| Contradictions | Duplicate releases, incompatible explicit evidence and conflicting absolute claims scoped to affected files |
+| Provider | Legacy cache, absent alias, missing season title, selected versus optional orders, competing identities |
+| Negative controls | Movie sequels, changing technical tokens and years, bonus material and release labels |
+
+Original-media and live-provider acceptance remain outstanding. Track semantics,
+regional choices, title-prefix safety and original-selection verification require
+separate regression gates in 3D–3H.

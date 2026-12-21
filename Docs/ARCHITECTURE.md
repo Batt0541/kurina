@@ -335,3 +335,37 @@ slots. Provider mappings remain the authority that confirms whether an inferred
 ordinal corresponds to a real episode in the selected series/order.
 
 The protected remux execution core remains downstream and unchanged.
+
+## v0.8.3 proposed resolution flow
+
+See the [baseline audit](IDENTITY_AUDIT_v0.8.3.md) for reproduction limits.
+The first milestone is under review.
+
+1. Discovery snapshots paths before profile filtering. Media observations
+   remain available even when no grammar matches. Group by parent directory,
+   numeric slot and invariant prefix. Each cohort contributes its own ordinal
+   map. The singular grammar field is a legacy view.
+2. Series hints carry provenance, coverage and optional year. Resolve them
+   against path context, profiles and provider aliases. Search may supply
+   additional episode evidence. Confirm scope against the selected order
+   once the provider cache is available.
+3. Episode inference consumes explicit pairs, structural seasons and
+   provider-backed ordinals. Resolve duplicate claims on the mapped pair.
+   Keep the existing Evidence, Confidence and Resolution objects through
+   planning. The provider index joins orders by episode ID and records
+   missing naming evidence separately from order conflicts. Runtime owns
+   network access, cache writes, interaction and execution.
+
+### Proposed downstream work, outside this milestone
+
+- **3D**. Represent each observed track and independent language, region,
+  semantic role and lineage claims. Preserve uncertainty with a reason.
+- **3E**. Apply explicit editorial policy, then rank every eligible candidate.
+  Keep unresolved tracks available for a decision.
+- **3F**. Present all viable choices with evidence and consequences. Reuse an
+  answer only within its authorised scope and matching track signature.
+- **3G**. Keep raw episode and season titles. Derive a separate display title
+  only where a redundant prefix is substantiated.
+- **3H**. Carry selection identifiers through planning and Assessment Fix.
+  Reconcile each file and track against verified results, explicit exclusions,
+  outstanding review and failures. Preserve current remux safety boundaries.

@@ -128,3 +128,12 @@ Profile JSON = declarative media standard / release rules.
 Kurina.db    = selected episode order, sessions, assessments, actions and persistent series state.
 Metadata cache = provider facts/order maps.
 Reports      = generated views/evidence, not the canonical state database.
+
+v0.8.3 working guidance (3A–3C)
+Explicit SxxEyy or 1x01 pairs take precedence over inferred absolute numbering.
+Keep intentional release-season aliases in the profile. Structural Season
+folders scope local ordinals. A partial selection need not start at episode 1.
+Check conflicting identifiers and duplicate releases before proceeding.
+An untranslated Special outside the selection can produce a cache warning.
+Review a selected episode with missing naming evidence or refresh metadata.
+Remux still requires the selected episode order.

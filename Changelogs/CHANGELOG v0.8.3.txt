@@ -1,0 +1,10 @@
+Kurina v0.8.3 — unreleased, first milestone under review
+
+3A  Separate release labels and technical metadata from series candidates.
+    Compare filename consensus with path, year and provider alias evidence.
+3B  Resolve multiple season and release cohorts in one collection. Preserve
+    explicit numbering, partial selections and scoped duplicate review.
+3C  Retain provider identities when translations are incomplete. Surface
+    naming issues on dependent episodes and preserve order requirements.
+
+Synthetic regression evidence only. Phases 3D–3H remain pending.

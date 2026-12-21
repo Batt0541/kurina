@@ -1114,3 +1114,21 @@ The namespace below is the approved semantic target for canonical ASS organisati
 | KRN.ED.Romaji | Ending song Romaji layer. |
 | KRN.ED.Kanji | Ending song Kanji/Japanese-script layer. |
 | KRN.ED.Translation | Ending song translation layer (e.g. English or French according to track language). |
+
+## v0.8.3 identity and content resolution requirements
+
+The first milestone covers 3A–3C. Discover the complete selection before
+classification. Interpret evidence at the collection, season, release and file
+levels. Explicit season and episode identifiers outrank inferred ordinals.
+Partial and non-contiguous selections are valid. Contradictions challenge
+only dependent claims. A series match needs identity evidence. Episode counts
+can corroborate it. Preserve provider identity separately from presentation.
+An unavailable translation requires attention only when that title is needed.
+
+The remaining requirements are planned for 3D–3H. Keep language, region,
+role and source lineage distinct. Unknown content is not unwanted. Preferences
+rank valid options while retaining alternatives for review. Resolve uncertainty
+before exclusion. Derive episode presentation independently of season labels.
+Account for every originally selected file and track through Assessment, Fix
+and final verification, including explicit user exclusions. Success requires
+evidence against that original scope.

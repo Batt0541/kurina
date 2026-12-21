@@ -53,3 +53,11 @@ The latest packaged v0.8.2 build records **204 automated tests** passing. Histor
 ## Licence
 
 No open-source licence has been selected for Kurina yet. A `LICENSE` file should be added before treating the repository as an open-source distribution.
+
+### v0.8.3 development status
+
+Identity resolution phases 3A–3C are under review. Multiple season and release
+groups can contribute episode identities. Missing provider titles are reported
+for the affected selections. See the [audit](Docs/IDENTITY_AUDIT_v0.8.3.md)
+and [test matrix](Docs/TEST%20PLAN.md). Track selection, naming refinements
+and end-to-end integrity work remain pending.
