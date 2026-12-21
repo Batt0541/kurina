@@ -19,11 +19,12 @@ def streaming():
         active.reset(token)
 
 
-def run(args, env, timeout, data=None, limit=8 << 20):
+def run(args, env, timeout, data=None, limit=8 << 20, *, pass_fds=(), cwd=None):
     env = dict(env)
     env.pop("FFREPORT", None)
     deadline = monotonic() + timeout
-    with subprocess.Popen(args, env=env, stdin=subprocess.PIPE if data else subprocess.DEVNULL,
+    with subprocess.Popen(args, env=env, pass_fds=pass_fds, cwd=cwd,
+                          stdin=subprocess.PIPE if data else subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child, \
             selectors.DefaultSelector() as selector:
         try:

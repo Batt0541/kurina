@@ -104,3 +104,13 @@ unchanged source-fusion-input-v1 transport with an independent pin.
 Linux/fontconfig is authoritative for controlled historical collection.
 Fresh CoreText isolation remains unsupported. Native macOS collection
 validation is outstanding. Historical authored-font equivalence is UNVERIFIED.
+
+## Phase 3J — Experimental live evidence
+
+Manual inspection, explicit subtitle and attachment extraction, live collector
+input and separate Phase 3H dry-run consumption exist. Linux synthetic live
+acceptance passed. Original historical MKVs were unavailable. Archived evidence
+remains 8 READY and 3 REVIEW. Historical authored-font equivalence remains
+UNVERIFIED. Native macOS live validation is outstanding. CoreText cannot
+establish controlled isolation. Stable remux, MKV injection, automatic selection,
+publication from collection, background and batch execution remain outside this path.

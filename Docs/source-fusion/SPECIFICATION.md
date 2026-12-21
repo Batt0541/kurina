@@ -888,3 +888,51 @@ A fresh collection can be compared against the retained pin to detect input,
 renderer or policy changes. Phase 3H does not probe local tools on import.
 No publication, automatic chaining, normal menu, Remux, batch or MKV output
 is part of collection.
+
+## Phase 3J — Manual live MKV evidence
+
+Inspect first, then explicitly select an MKVToolNix subtitle ID. Example commands use
+a private output directory and an illustrative ID.
+
+```sh
+python -m kurina.source_fusion.container_inspect episode.mkv --json
+python -m kurina.source_fusion.collector_cli --container episode.mkv --track-id 4 --episode E12 --output private/evidence.json
+```
+
+Inspection alone uses `mkvmerge -J`. The portable
+`source-fusion-container-inspection-v1` inventory sorts IDs, excludes local
+paths, timestamps and codec-private payloads, and records the container hash,
+size, track metadata, attachment metadata and tool identity. Use
+`--container-sha256` and `--track-uid` to enforce prior observations. PATH
+precedes macOS Homebrew locations under /opt/homebrew and /usr/local.
+Both tools are pinned by executable SHA-256 and version. Missing tools fail closed.
+
+Live collection uses `mkvextract` on a read-only descriptor. Exact means the
+bytes produced by the identified extractor for that container and track.
+The extraction binding includes ID, available UID, language, flags, title,
+codec properties and both tools. A positional external ASS must match byte
+for byte unless explicitly supplied as `--related`, which withholds exact
+authority. Titles cannot prove identity. SSA can be extracted for inspection,
+but live canonical collection requires ASS. Other codecs are refused.
+Archived `--trusted-pack` still requires the source, track ID and `--extracted`.
+In that mode an optional container checks the archive digest only. Live UID
+and digest options cannot be combined with archive mode. No evidence is merged.
+
+A private temporary directory outside the media directory holds generated
+filenames only. Attachment names are untrusted metadata. Distinct attachments
+retain separate IDs even when names or bytes coincide. All extracted lengths
+and SHA-256 values enter the inventory proof. Only recognized, parsed font
+assets enter controlled rendering. Font provenance requires an attachment UID.
+The collector rechecks container digest and filesystem identity across stages,
+checks extracted files and tools again, and cleans up before releasing evidence.
+Failures invalidate the operation. Only explicit `--output` persists a private
+Phase 3H input bundle. A separate manual Phase 3H invocation requires the
+matching ASS bytes and independently trusted bundle digest. No automatic
+chaining, publication, global font installation or remux occurs.
+
+Limits are 256 tracks, 512 attachments, 64 MiB per attachment or subtitle,
+512 MiB aggregate attachments, 4,096 characters per metadata field, 8 MiB
+command stdout (4 KiB for version), 4 MiB stderr and 10/60/180 seconds per
+version/inspection/extraction command. POSIX children have file-size limits
+during inspection and extraction, plus a 2 GiB address-space limit on Linux.
+Existing collection, input, CLI, orchestrator, readiness and writer schemas remain unchanged.

@@ -14,6 +14,7 @@ from .ass_document import parse_document
 from .canonical_plan import plan_document
 from .canonical_transform import transform
 from .collection_pack import Pack, verify
+from . import container_extract, container_inspect
 from .collection_stream import streaming
 from .fallback import Repeat
 from .publish import _parent
@@ -39,6 +40,23 @@ class Request:
     focus: tuple[int, ...] = ()
     pack: Pack | None = None
     container: Path | None = None
+    output: Path | None = None
+
+
+@dataclass(frozen=True)
+class LiveRequest:
+    container: Path
+    track_id: int
+    episode: str
+    label: str = "source"
+    language: str | None = None
+    role: str | None = None
+    external: Path | None = None
+    related: bool = False
+    expected_digest: str | None = None
+    expected_uid: int | None = None
+    peers: tuple[Track, ...] = ()
+    focus: tuple[int, ...] = ()
     output: Path | None = None
 
 
@@ -115,8 +133,43 @@ def _track(item):
 
 
 @streaming()
-def collect(request: Request) -> Result:
+def collect(request: Request | LiveRequest) -> Result:
     """Inspect by default. An explicit output opts into private JSON installation."""
+    if isinstance(request, LiveRequest):
+        return _live(request)
+    return _collect(request)
+
+
+def _live(request):
+    if request.related and request.external is None:
+        raise container_inspect.ContainerError("related_requires_external_ass")
+    info = container_inspect.inspect(request.container)
+    if request.expected_digest is not None and request.expected_digest != info.identity.digest:
+        raise transport.Stale("container_digest_mismatch")
+    with container_extract.extract(info, request.track_id, uid=request.expected_uid) as live:
+        if live.track.codec_id != "S_TEXT/ASS":
+            raise container_inspect.ContainerError("ssa_canonicalization_unsupported")
+        language = live.track.language_ietf or live.track.language
+        if request.language and request.language not in (live.track.language, live.track.language_ietf):
+            raise container_inspect.ContainerError("track_language_mismatch")
+        role = "Forced" if live.track.forced else "Full"
+        if request.role and request.role != role:
+            raise container_inspect.ContainerError("track_flag_mismatch")
+        source = Track(request.external or live.subtitle, request.label, request.language or language)
+        inner = Request(source, request.episode, role, request.peers, request.focus)
+        result = _collect(inner, live, request.related)
+    # Do not release a bundle until all source checks and private cleanup succeeded.
+    container_inspect.check(info.path, info.identity)
+    if request.output is not None:
+        dest = request.output.absolute()
+        if ".." in dest.parts:
+            raise ValueError("Unsafe destination")
+        _write(dest, result.payload, result.pin)
+        result = replace(result, destination=dest)
+    return result
+
+
+def _collect(request, live=None, related=False):
     if request.output and (request.output.suffix.lower() != ".json" or ".." in request.output.parts):
         raise ValueError("Require direct JSON destination")
     if not request.episode.strip() or request.role not in ("Full", "Forced"):
@@ -139,7 +192,10 @@ def collect(request: Request) -> Result:
     controlled = repeat = proof = None
     with TemporaryDirectory(prefix="kurina-collection-") as work:
         root = Path(work)
-        if request.pack:
+        if live is not None:
+            scope, assets, pins, proof = container_extract.evidence(
+                live, doc, request.episode, request.focus, root, related)
+        elif request.pack:
             scope, assets, pins, proof = verify(request.pack, doc, request.source.language,
                                                 request.role, request.episode, request.focus,
                                                 root, identity)
@@ -150,7 +206,7 @@ def collect(request: Request) -> Result:
         tool, api, library, provider = host.renderer.rsplit(" / ", 3)
         host = replace(host, renderer=" / ".join(
             (f"{tool} sha256={binary} collector={SCHEMA}", api, library, provider)))
-        if request.pack and provider == "fontconfig":
+        if assets and provider == "fontconfig":
             def render():
                 return controlled_render.validate(raw, candidate, plan, root, pins, focus=request.focus)
             controlled = render()
@@ -165,6 +221,8 @@ def collect(request: Request) -> Result:
                     controlled = replace(controlled, reason="Controlled validation blocked", comparison=None)
     evidence = publication.Evidence(scope, analysis, tracks[1:], plan, candidate, host, assets,
                                     controlled, repeat=repeat, inventory=proof)
+    if live is not None:
+        container_inspect.check(live.inspection.path, live.inspection.identity)
     receipt = publication.capture_receipt(evidence)
     bundle = transport.Bundle(scope, evidence, receipt)
     payload = transport.encode(bundle)
@@ -184,7 +242,7 @@ def collect(request: Request) -> Result:
         state = "MISSING_REQUIRED"
     elif not controlled.associated or not controlled.isolated or not controlled.equal_traces:
         state = "PARTIAL"
-    elif not container:
+    elif not container and live is None:
         state = "MISSING_OPTIONAL"
     else:
         state = "COMPLETE"

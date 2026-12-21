@@ -577,3 +577,18 @@ Bleach 12/13 READY and all three Bleach 01 REVIEW. CoreText checks unsupported
 dry runs before skipping controlled assertions. Require no ASS writer calls,
 no retained bundles and unchanged source and pack snapshots. The independent
 Phase 3H publication harness continues to own temporary publication checks.
+
+## Phase 3J — Live MKV evidence
+
+- `test_container_inspect.py` covers discovery, identity, bounded execution,
+  hostile metadata, deterministic JSON and replacement during inspection.
+- `test_container_extract.py` covers explicit selection, private cleanup,
+  attachment identity, exact and related ASS, source races, stale evidence,
+  provider boundaries, archive conflicts and isolation from remux and publication.
+- The synthetic live test requires MKVToolNix, FFmpeg, fc-match and DejaVu Sans.
+  It creates a disposable MKV solely as test input, compares independently extracted
+  bytes, checks repeat pins and container identity, then runs Phase 3H manually.
+  A prerequisite skip supplies no live evidence.
+- Keep the 11 archived cases separate. Historical live acceptance requires
+  original containers and independent track identification. Native macOS must
+  verify extraction and inventory while controlled CoreText proof stays unsupported.
