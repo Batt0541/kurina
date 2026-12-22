@@ -24,6 +24,7 @@ from kurina.domain.text import normalise_text
 
 
 class NumberingInterpretation(str, Enum):
+    COLLECTION = "collection-local"
     ABSOLUTE = "absolute"
     SEASON_EPISODE = "season-episode"
 
@@ -48,6 +49,9 @@ class EpisodeBatchInference:
     candidate_file_count: int = 0
     other_series_aliases: Dict[str, str] = field(default_factory=dict)
     unresolved_files: Tuple[Path, ...] = ()
+
+    preview: Dict[Path, tuple] = field(default_factory=dict)
+    preview_answered: bool = False
 
     def mapping_for(self, path: Path) -> Optional[EpisodeMapping]:
         try:
@@ -222,6 +226,63 @@ def _path_key(path: Path) -> Path:
         return path
 
 
+_GROUP = re.compile(r"^(chapter|arc|part|cour|volume|saga|disc)\b[\s._-]*(\d+)?\b(.*)", re.I)
+
+
+def collection_folder(path, root):
+    for folder in path.parents:
+        if folder != root and root not in folder.parents:
+            break
+        if _GROUP.match(folder.name):
+            return folder
+    return None
+
+
+def _collection_proposal(rows, root, names, titles):
+    """Treat folder numbers as ordering evidence only. Require provider labels too."""
+    groups = {}
+    for path, number in rows:
+        folder = collection_folder(path, root)
+        if folder:
+            groups.setdefault(folder, []).append((number, path))
+    affected = {path for group in groups.values() for _, path in group}
+    proposal = {}
+    seasons = []
+    previous = None
+    approximate = 0
+    for folder, entries in sorted(groups.items(), key=lambda item: min(item[1])):
+        entries.sort()
+        start = entries[0][0]
+        if (previous is not None and start != previous + 1) or [n for n, _ in entries] != list(range(start, start + len(entries))):
+            return affected, {}
+        previous = entries[-1][0]
+        words = set(re.findall(r"[^\W_]+", _GROUP.match(folder.name)[3].casefold()))
+        context = set(re.findall(r"[^\W_]+", root.name.casefold()))
+        matches = []
+        for season, name in names.items():
+            tokens = set(re.findall(r"[^\W_]+", name.casefold()))
+            if not words or not tokens:
+                continue
+            # A spelling variant needs independent collection context and exact boundaries.
+            shared = (context & tokens) - words - {"the", "of", "a", "chapter", "arc", "part", "season"}
+            if not words <= tokens and not (shared and all(
+                    len(w) >= 6 and any(len(t) >= 6 and w[:-2] == t[:-2] for t in tokens)
+                    for w in words)):
+                continue
+            if {e for s, e in titles.by_season_episode if s == season} == set(range(1, len(entries)+1)):
+                matches.append(season)
+        if len(matches) != 1 or (seasons and matches[0] != seasons[-1]+1):
+            return affected, {}
+        if not words <= set(re.findall(r"[^\W_]+", names[matches[0]].casefold())):
+            approximate += 1
+        seasons.append(matches[0])
+        for offset, (_, path) in enumerate(entries, 1):
+            proposal[path] = matches[0], offset
+    if approximate and len(seasons) - approximate < 2:
+        return affected, {}
+    return affected, proposal
+
+
 def build_episode_batch_inference(
     *,
     files: Sequence[Path],
@@ -229,6 +290,7 @@ def build_episode_batch_inference(
     profile: Mapping[str, object],
     titles: TitleDB,
     other_series_aliases: Optional[Mapping[str, str]] = None,
+    season_names: Optional[Mapping[int, str]] = None,
     discovery_manifest: Optional[DiscoveryManifest] = None,
 ) -> EpisodeBatchInference:
     """Resolve explicit identifiers before weaker structural and absolute claims.
@@ -287,7 +349,7 @@ def build_episode_batch_inference(
                  else "explicit pairs first, then structural or absolute ordinals per file")
         mode = NumberingInterpretation.SEASON_EPISODE
     elif unseasoned and not season_contexts:
-        label = "inferred filename ordinal = absolute episode (no Season folder in selected path)"
+        label = "series-level ordinal interpreted against the selected episode order"
         mode = NumberingInterpretation.ABSOLUTE
     elif not unseasoned and len(season_contexts) == 1:
         season = next(iter(season_contexts))
@@ -370,6 +432,13 @@ def build_episode_batch_inference(
                 absolute_map[number] = (*pair, "")
             absolute_map_source = "profile-season-counts"
 
+    affected, proposal = _collection_proposal(unseasoned, selected_root, season_names or {}, titles)
+    alternatives = {path: absolute_map.get(n, ())[:2] for path, n in unseasoned if path in affected}
+    if proposal:
+        numeric_rows = [(p, proposal[p][1], proposal[p][0]) if p in proposal else (p, n, s)
+                        for p, n, s in numeric_rows]
+        unseasoned = [(p, n) for p, n in unseasoned if p not in proposal]
+
     # Compare final provider pairs, including mixed absolute and explicit claims.
     duplicate_keys: set[Tuple[Optional[int], int]] = set()
     seen: set[Tuple[Optional[int], int]] = set()
@@ -425,6 +494,16 @@ def build_episode_batch_inference(
             result.batch_resolution.confidence = Confidence.HIGH
             result.batch_resolution.reason = "Collection grammar is corroborated by the selected provider episode count"
 
+    if affected:
+        result.preview = {p: (proposal[p], alt) for p, alt in alternatives.items()
+                          if p in proposal and alt and proposal[p] != alt}
+        reason = (f"{selected_root.name}: structural labels, contiguous groups and provider season titles/counts agree"
+                  if proposal else f"{selected_root.name}: structural groups require provider label and boundary confirmation")
+        result.batch_resolution = Resolution("episode-numbering-scheme",
+            Hypothesis("collection", reason, evidence=[Evidence("episode.collection", reason, 80, source="folder/provider")]),
+            Confidence.MEDIUM if result.preview or not proposal else Confidence.HIGH,
+            ResolutionAction.ASK if result.preview or not proposal else ResolutionAction.AUTO, reason=reason)
+
     for path, number, season in numeric_rows:
         discovered_number = discovery_manifest.episode_ordinal_for(path) if discovery_manifest is not None else None
         if path in explicit:
@@ -468,7 +547,10 @@ def build_episode_batch_inference(
         if season is not None:
             interpretation = NumberingInterpretation.SEASON_EPISODE
             pair = (int(season), int(number))
-            if path not in explicit:
+            if path in proposal:
+                interpretation = NumberingInterpretation.COLLECTION
+                evidence.append(Evidence("episode.collection", reason, 85, source="folder/provider"))
+            elif path not in explicit:
                 evidence.append(Evidence("episode.season-folder", f"Season folder supplies Season {season:02d}",
                                          88, scope="path", source="folder-structure"))
             title = titles.by_season_episode.get(pair, "")
@@ -566,6 +648,15 @@ def build_episode_batch_inference(
             resolution.confidence = Confidence.HIGH
             resolution.reason = ("Explicit season and episode in filename" if path in explicit
                                  else "Ordinal resolved from structural or provider evidence")
+        if path in affected and (not proposal or result.preview) and not any(f.blocks for f in flags):
+            if path in result.preview:
+                alternative = alternatives[path]
+                resolution.alternatives.append(Hypothesis(
+                    "series-global", f"Global ordinal maps to S{alternative[0]:02}E{alternative[1]:02}",
+                    value=alternative, evidence=[ordinal_evidence]))
+            resolution.action = ResolutionAction.ASK
+            resolution.confidence = Confidence.MEDIUM
+            resolution.reason = reason + ". Verify numbering before processing."
         result.mappings[_path_key(path)] = EpisodeMapping(path, identity or EpisodeIdentity(absolute=number if season is None else None, season=season, episode=number if season is not None else None), interpretation, resolution)
 
     return result

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Optional
 from uuid import NAMESPACE_URL, uuid5
 
-from kurina.domain.batch import EpisodeTerminalState as State
+from kurina.domain.batch import EpisodeTerminalState as State, RunOutcome
 from kurina.domain.media import EpisodePlan
 from kurina.application.episode_identity import season_context_for_path
 
@@ -45,6 +45,8 @@ def source_streams(plan):
 class Selection:
     """Bind once at discovery. Rebuilt plans retain their original observation ID."""
     def __init__(self, paths, root=None):
+        self.inference = None
+        self.outcome = None
         self.items = {}
         self.by_source = {}
         for path in sorted(set(paths)):
@@ -78,7 +80,7 @@ class Selection:
 
 @dataclass
 class Summary:
-    verdict: str
+    outcome: RunOutcome
     counts: Counter
     tracks: Counter
     verified: int
@@ -86,6 +88,10 @@ class Summary:
     processed: int
     lines: list = field(default_factory=list)
     details: list = field(default_factory=list)
+
+    @property
+    def verdict(self):
+        return self.outcome.verdict
 
     @property
     def complete(self):
@@ -130,7 +136,7 @@ def track_account(item):
     return states, ""
 
 
-def reconcile(selection, planned, results, verify, *, blocked=False, failed=False):
+def reconcile(selection, planned, results, verify, *, blocked=False, failed=False, cancelled=False, blockers=(), report="", policy_blockers=()):
     """verify(plan) must inspect the actual destination and return (ok, explanation)."""
     planned = list(planned)
     for plan in planned:
@@ -141,6 +147,9 @@ def reconcile(selection, planned, results, verify, *, blocked=False, failed=Fals
     limitations = False
     destinations = Counter(i.destination for i in selection.items.values() if i.destination)
     processed = 0
+    policy_reviews = []
+    reasons = list(blockers)
+    assessed = 0
     for item in selection.items.values():
         p = item.plan
         result = results.get(str(p.source)) if p else None
@@ -175,7 +184,18 @@ def reconcile(selection, planned, results, verify, *, blocked=False, failed=Fals
         counts[state] += 1
         code = f"S{season:02d}E{p.identity.episode:02d}" if item.resolved and not item.movie else ""
         details.append(f"[{state.value}] {code} · {item.key} · {item.source} · {reason}")
+        if state in {State.FAILED, State.BLOCKED, State.UNRESOLVED, State.DEFERRED}:
+            reasons.append(f"{code} {item.source.name} — {reason}")
         if p:
+            issues = p.policy_issues or ([problem] if problem else [])
+            if not issues and p.ambiguities:
+                issues = [a["message"] for a in p.ambiguities]
+            if p.track_identities or issues:
+                assessed += 1
+            if issues:
+                message = f"{code} {item.source.name} — {'; '.join(issues)}"
+                policy_reviews.append(message)
+                details.append(f"  [TRACK REVIEW] {message}")
             details.extend(f"  {text}" for text in p.incomplete)
             for tid, disposition in sorted(states.items()):
                 claim = p.track_identities[tid]
@@ -185,21 +205,43 @@ def reconcile(selection, planned, results, verify, *, blocked=False, failed=Fals
                                f"{claim.region} {claim.role} → {disposition} {why}")
     total = len(selection.items)
     verified = counts[State.SUCCESS] + counts[State.ALREADY_COMPLIANT]
+    accounted = verified + counts[State.EXPLICITLY_EXCLUDED]
+    resolved = sum(i.resolved for i in selection.items.values())
     if failed or counts[State.FAILED]:
-        verdict = "FAILED"
-    elif blocked or not total or verified + counts[State.EXPLICITLY_EXCLUDED] != total:
-        verdict = "REVIEW REQUIRED / PARTIAL"
+        status = "failed"
+    elif cancelled:
+        status = "cancelled"
+    elif blocked or not total or accounted != total:
+        status = "partial" if verified or not blocked else "review_required"
+    elif policy_reviews or policy_blockers:
+        status = "review_required"
     else:
-        verdict = "SUCCESS WITH KNOWN LIMITATIONS" if limitations else "SUCCESS"
+        status = "success_with_limitations" if limitations else "success"
+    if policy_blockers:
+        details.extend(policy_blockers)
+    output_status = "PASS" if verified and accounted == total else "INCOMPLETE"
+    if failed or counts[State.FAILED]:
+        output_status = "FAILED"
+    track_status = "REVIEW" if policy_reviews or policy_blockers else ("PASS" if assessed else "NOT ASSESSED")
+    dimensions = (
+        f"Selection coverage: {'PASS' if total and accounted == total else 'PARTIAL'}",
+        f"Episode identity: {resolved} confirmed · {total-resolved-counts[State.EXPLICITLY_EXCLUDED]} unresolved",
+        f"Track policy: {track_status} · {assessed-len(policy_reviews)} compliant · {len(policy_reviews)} need review",
+        f"Output validation: {output_status} · verified: {verified}/{total}",
+    )
+    outcome = RunOutcome(status, dimensions, tuple(reasons + policy_reviews + list(policy_blockers)), str(report))
+    selection.outcome = outcome
     lines = ["FINAL INTEGRITY", selection.coverage(),
-             f"Planned: {len(planned)} · processed: {processed} · verified: {verified}/{total}",
+             f"Planned: {len(planned)} · processed: {processed}", *dimensions,
              f"Blocked: {counts[State.BLOCKED]} · deferred: {counts[State.DEFERRED]} · failed: {counts[State.FAILED]}",
              f"Track decisions: {tracks['retain']} retained · {tracks['superseded']} superseded · "
              f"{tracks['explicitly excluded'] + tracks['policy excluded']} intentionally excluded · "
              f"{tracks['eligible'] + tracks['unresolved']} unresolved",
-             f"Selection verdict: {verdict}"]
+             f"Selection verdict: {outcome.verdict}"]
+    if outcome.reasons:
+        lines.append("Reason: " + outcome.reasons[0])
     if counts[State.UNRESOLVED]:
         lines.append(f"{counts[State.UNRESOLVED]} selected file(s) have no resolved identity.")
     details[:0] = [f"Season {s:02d}: {verified_seasons[s]}/{n} verified from selection"
                    for s, n in sorted(seasons.items())]
-    return Summary(verdict, counts, tracks, verified, len(planned), processed, lines, details)
+    return Summary(outcome, counts, tracks, verified, len(planned), processed, lines, details)

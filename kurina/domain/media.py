@@ -102,6 +102,8 @@ class EpisodePlan:
     track_identities: Dict[int, TrackIdentity] = field(default_factory=dict, repr=False)
     excluded_ids: set[int] = field(default_factory=set, repr=False)
 
+    decisions: list = field(default_factory=list, repr=False)
+    policy_issues: List[str] = field(default_factory=list)
     observation_id: str = ""
     exclusion_reasons: Dict[int, str] = field(default_factory=dict)
     superseded_by: Dict[int, int] = field(default_factory=dict)

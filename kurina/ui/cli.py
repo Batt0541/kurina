@@ -79,7 +79,7 @@ def run() -> int:
             if choice == "1":
                 target = engine.choose_folder("Choose the downloaded/source folder you want Kurina to make library-ready.")
                 if target is not None:
-                    lifecycle.remux(target)
+                    print("Session verdict:", lifecycle.remux(target).verdict)
             elif choice == "2":
                 target = engine.choose_folder("Choose the library, season or media batch you want Kurina to check.")
                 if target is None:
@@ -88,7 +88,7 @@ def run() -> int:
                 if scope_type is None:
                     continue
                 scope_choice = f"season:{scope_season}" if scope_type == "season" and scope_season is not None else scope_type
-                lifecycle.assess(target, scope_choice, scope_season)
+                print("Session verdict:", lifecycle.assess(target, scope_choice, scope_season).verdict)
             elif choice == "3":
                 _reports(engine)
             elif choice == "4":
@@ -96,7 +96,7 @@ def run() -> int:
             elif choice == "5":
                 target = engine.choose_folder("Choose the folder containing the strange/incomplete episode files Kurina should identify.")
                 if target is not None:
-                    lifecycle.recover(target)
+                    print("Session verdict:", lifecycle.recover(target).verdict)
             elif choice == "6" or not choice:
                 return 0
             else:

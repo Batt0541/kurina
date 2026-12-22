@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Optional
 
 from kurina.engine import runtime
+from kurina.domain.batch import RunOutcome
 
 APP_ROOT = Path(__file__).resolve().parents[2]
 
@@ -26,13 +27,13 @@ class EngineAdapter:
     def choose_folder(self, prompt: str) -> Optional[Path]:
         return runtime.choose_folder(prompt)
 
-    def remux(self, target: Path) -> int:
+    def remux(self, target: Path) -> RunOutcome:
         return runtime.media_workflow(APP_ROOT, input_root=target)
 
-    def assess(self, target: Path, scope_choice: Optional[str] = None) -> int:
+    def assess(self, target: Path, scope_choice: Optional[str] = None) -> RunOutcome:
         return runtime.assess_existing_library(APP_ROOT, library_root=target, scope_choice=scope_choice)
 
-    def recover(self, target: Path) -> int:
+    def recover(self, target: Path) -> RunOutcome:
         return runtime.recover_incomplete_outputs(APP_ROOT, target=target)
 
     def choose_scope(self, target: Path):

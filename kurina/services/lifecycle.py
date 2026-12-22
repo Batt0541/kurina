@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from kurina.domain.batch import RunOutcome
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
@@ -57,42 +58,36 @@ class LifecycleService:
         db.migrate_v050_episode_order_defaults_once()
         db.import_legacy_assessment_states_once(Path.home() / "Library" / "Application Support" / "Kurina" / "Library State")
 
-    def remux(self, target: Path) -> int:
+    def _run(self, session, operation) -> RunOutcome:
+        with _session_environment(session.id):
+            try:
+                outcome = operation()
+                if not isinstance(outcome, RunOutcome):
+                    raise TypeError("Workflow returned no explicit outcome")
+            except KeyboardInterrupt:
+                outcome = RunOutcome("cancelled")
+            except Exception:
+                self._finish(session, RunOutcome("failed"))
+                raise
+            self._finish(session, outcome)
+            return outcome
+
+    @staticmethod
+    def _finish(session, outcome):
+        finish_session(session, outcome.status)
+        default_database().record_action(session.id, session.intent.value, outcome.verdict,
+                                         outcome.status, vars(outcome))
+
+    def remux(self, target: Path) -> RunOutcome:
         session = start_session(intent=Intent.REMUX, target=target, scope_type=ScopeType.BATCH)
-        with _session_environment(session.id):
-            try:
-                result = self.engine.remux(target)
-                finish_session(session, "complete")
-                return result
-            except Exception:
-                finish_session(session, "failed")
-                raise
+        return self._run(session, lambda: self.engine.remux(target))
 
-    def assess(self, target: Path, scope_choice: str, scope_season: Optional[int] = None) -> int:
+    def assess(self, target: Path, scope_choice: str, scope_season: Optional[int] = None) -> RunOutcome:
         scope_type = ScopeType.SEASON if scope_choice.startswith("season:") else ScopeType(scope_choice)
-        session = start_session(
-            intent=Intent.ASSESS,
-            target=target,
-            scope_type=scope_type,
-            scope_season=scope_season,
-        )
-        with _session_environment(session.id):
-            try:
-                result = self.engine.assess(target, scope_choice)
-                finish_session(session, "complete")
-                return result
-            except Exception:
-                finish_session(session, "failed")
-                raise
+        session = start_session(intent=Intent.ASSESS, target=target, scope_type=scope_type,
+                                scope_season=scope_season)
+        return self._run(session, lambda: self.engine.assess(target, scope_choice))
 
-
-    def recover(self, target: Path) -> int:
+    def recover(self, target: Path) -> RunOutcome:
         session = start_session(intent=Intent.RECOVER, target=target, scope_type=ScopeType.BATCH)
-        with _session_environment(session.id):
-            try:
-                result = self.engine.recover(target)
-                finish_session(session, "complete")
-                return result
-            except Exception:
-                finish_session(session, "failed")
-                raise
+        return self._run(session, lambda: self.engine.recover(target))
