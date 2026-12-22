@@ -1165,3 +1165,10 @@ LIMITATIONS allows a genuinely absent preference. Unresolved content,
 deferred work and blockers require REVIEW REQUIRED / PARTIAL. Execution
 or output verification failure means FAILED. A smaller successful Fix
 queue cannot change the denominator.
+
+## Episode order and identity
+
+Explicit SxxEyy identifies the source coordinate strongly, but source and provider numbering schemes may differ.
+Keep the release coordinate as provenance. Sequence identity is the episode's one-based position in a supported regular episode order. The canonical coordinate identifies the episode in the selected provider order and determines destination numbering and title.
+
+Prefer compatible literal numbering. A different grouping may cross a provider season boundary inside a single source season. Require corroborated series, sequence and provider evidence and batch authorisation before changing destinations. Counts alone cannot authorise translation. Keep specials separate. Unresolved or conflicting mappings must block processing with an explanation and retain the original selection denominator.

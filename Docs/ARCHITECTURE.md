@@ -417,3 +417,9 @@ The runtime reopens installed outputs, checks the existing validation
 contract and compares ordered codecs and channel counts. Already-compliant
 items also need readback. The report separates queue execution from verified
 coverage and lists per-season totals, file outcomes and stream decisions.
+
+## Release numbering reconciliation
+
+Provider indexing retains episode IDs, season labels and order evidence from the existing cache. The episode_order resolver checks explicit regular coordinates against the selected order. A literal contradiction triggers comparison of the sorted source sequence with a contiguous provider prefix ending at a season boundary. The prefix may exclude later arcs. For a partial single season, at least two unique title anchors must cover every selected episode and agree on the offset. Competing orders need discriminating evidence. Absolute and collection-local inference keep their existing paths.
+
+EpisodeCoordinate binds source, sequence position and canonical pair to provider ID, order and titles. Assessment previews a proposal once. Reuse is limited to the same session, root, profile policy, file mapping and catalogue evidence. Persistent release fingerprints are deferred. Recheck the selection and catalogue at handoff and before execution. Verify the canonical provider identity on output and report translation separately from execution. The original ledger remains authoritative.

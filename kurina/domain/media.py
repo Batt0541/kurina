@@ -73,6 +73,22 @@ class EpisodeIdentity:
     title: str = ""
 
 
+@dataclass(frozen=True)
+class EpisodeCoordinate:
+    source: Tuple[int, int]
+    position: int
+    canonical: Tuple[int, int]
+    provider_id: int
+    order: str
+    season_title: str
+    title: str
+
+    def describe(self):
+        return ("Source S%02dE%02d → sequence %d → S%02dE%02d" %
+                (*self.source, self.position, *self.canonical) +
+                f" · {self.order} · provider ID {self.provider_id} · {self.season_title} · {self.title}")
+
+
 @dataclass
 class EpisodePlan:
     source: Path
@@ -104,6 +120,8 @@ class EpisodePlan:
 
     decisions: list = field(default_factory=list, repr=False)
     policy_issues: List[str] = field(default_factory=list)
+    coordinate: Optional[EpisodeCoordinate] = None
+    numbering_issue: str = ""
     observation_id: str = ""
     exclusion_reasons: Dict[int, str] = field(default_factory=dict)
     superseded_by: Dict[int, int] = field(default_factory=dict)
@@ -153,6 +171,12 @@ class TitleDB:
     source: str = "none"
     provider_issues: Dict[Tuple[int, int], str] = field(default_factory=dict)
     conflicting_absolutes: set[int] = field(default_factory=set)
+    cache_path: Optional[Path] = None
+    order: str = "official"
+    episode_ids: Dict[Tuple[int, int], int] = field(default_factory=dict)
+    identity_conflicts: set = field(default_factory=set)
+    season_names: Dict[int, str] = field(default_factory=dict)
+    other_orders: Dict[str, tuple] = field(default_factory=dict)
 
 @dataclass(frozen=True)
 class ExpectedEpisode:

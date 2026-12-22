@@ -223,9 +223,29 @@ def reconcile(selection, planned, results, verify, *, blocked=False, failed=Fals
     if failed or counts[State.FAILED]:
         output_status = "FAILED"
     track_status = "REVIEW" if policy_reviews or policy_blockers else ("PASS" if assessed else "NOT ASSESSED")
+    translated = {i.source: i.plan.coordinate for i in selection.items.values() if i.plan and i.plan.coordinate}
+    issues = [f"{i.source.name} — {i.plan.numbering_issue}" for i in selection.items.values()
+              if i.plan and i.plan.numbering_issue]
+    decision = selection.inference.translation if selection.inference else None
+    numbering = "not required"
+    if decision:
+        details[:0] = decision.diagnostics()
+        if not decision.confirmed or translated != decision.coordinates:
+            issues.append("The approved mapping does not cover this selection.")
+    if issues:
+        numbering = "unresolved"
+        details.extend(issues)
+        reasons.extend(issues)
+        if status.startswith("success"):
+            status = "review_required"
+    elif translated:
+        numbering = f"PASS · {len(translated)} translated to {next(iter(translated.values())).order}"
+    unresolved = total - resolved - counts[State.EXPLICITLY_EXCLUDED]
+    identity_status = "REVIEW REQUIRED" if unresolved or issues else "PASS"
     dimensions = (
         f"Selection coverage: {'PASS' if total and accounted == total else 'PARTIAL'}",
-        f"Episode identity: {resolved} confirmed · {total-resolved-counts[State.EXPLICITLY_EXCLUDED]} unresolved",
+        f"Episode identity: {identity_status} · {resolved} confirmed · {unresolved} unresolved",
+        f"Numbering translation: {numbering}",
         f"Track policy: {track_status} · {assessed-len(policy_reviews)} compliant · {len(policy_reviews)} need review",
         f"Output validation: {output_status} · verified: {verified}/{total}",
     )

@@ -18,12 +18,14 @@ from kurina.domain.inference import (
     resolve_hypotheses,
 )
 from kurina.domain.discovery import DiscoveryManifest
+from .episode_order import OrderDecision, reconcile_order
 from .series import ORDINAL, explicit_pairs, release_stem
 from kurina.domain.media import EpisodeIdentity, TitleDB
 from kurina.domain.text import normalise_text
 
 
 class NumberingInterpretation(str, Enum):
+    RELEASE = "noncanonical-season-relative"
     COLLECTION = "collection-local"
     ABSOLUTE = "absolute"
     SEASON_EPISODE = "season-episode"
@@ -52,6 +54,7 @@ class EpisodeBatchInference:
 
     preview: Dict[Path, tuple] = field(default_factory=dict)
     preview_answered: bool = False
+    translation: Optional[OrderDecision] = None
 
     def mapping_for(self, path: Path) -> Optional[EpisodeMapping]:
         try:
@@ -439,6 +442,17 @@ def build_episode_batch_inference(
                         for p, n, s in numeric_rows]
         unseasoned = [(p, n) for p, n in unseasoned if p not in proposal]
 
+    # Explicit coordinates belong to the release. Test a new scheme only
+    # for a coherent explicit selection with a contradiction in literal order.
+    translation = None
+    if len(explicit) == len(files):
+        translation = reconcile_order(explicit, conflicts, selected_root, profile, titles)
+        result.translation = translation
+    if translation:
+        coordinates = translation.coordinates
+        numeric_rows = [(p, coordinates[p].canonical[1], coordinates[p].canonical[0])
+                        if p in coordinates else (p, n, s) for p, n, s in numeric_rows]
+
     # Compare final provider pairs, including mixed absolute and explicit claims.
     duplicate_keys: set[Tuple[Optional[int], int]] = set()
     seen: set[Tuple[Optional[int], int]] = set()
@@ -494,6 +508,12 @@ def build_episode_batch_inference(
             result.batch_resolution.confidence = Confidence.HIGH
             result.batch_resolution.reason = "Collection grammar is corroborated by the selected provider episode count"
 
+    if translation:
+        result.batch_resolution = Resolution(
+            "episode-numbering-scheme",
+            Hypothesis("release-order", "Release-specific coordinates require reconciliation",
+                       evidence=[Evidence("episode.order", translation.reason, 75, source="provider-order")]),
+            Confidence.MEDIUM, ResolutionAction.ASK, reason=translation.reason)
     if affected:
         result.preview = {p: (proposal[p], alt) for p, alt in alternatives.items()
                           if p in proposal and alt and proposal[p] != alt}
@@ -508,7 +528,7 @@ def build_episode_batch_inference(
         discovered_number = discovery_manifest.episode_ordinal_for(path) if discovery_manifest is not None else None
         if path in explicit:
             ordinal_evidence = Evidence("episode.explicit-pair",
-                                        f"Filename identifies S{season:02d}E{number:02d}", 97, source="filename")
+                                        "Filename identifies source S%02dE%02d" % explicit[path], 97, source="filename")
         elif ORDINAL.search(release_stem(path.stem)):
             ordinal_evidence = Evidence("episode.explicit-ordinal",
                                         f"Filename marks episode {number}", 90, source="filename")
@@ -657,6 +677,15 @@ def build_episode_batch_inference(
             resolution.action = ResolutionAction.ASK
             resolution.confidence = Confidence.MEDIUM
             resolution.reason = reason + ". Verify numbering before processing."
+        if translation and path in translation.sources:
+            interpretation = NumberingInterpretation.RELEASE
+            if not any(flag.blocks for flag in flags):
+                resolution.action = ResolutionAction.ASK
+                resolution.confidence = Confidence.MEDIUM
+                resolution.reason = translation.reason
+            if path in translation.coordinates:
+                evidence.append(Evidence("episode.sequence", translation.coordinates[path].describe(),
+                                         85, source="provider-order"))
         result.mappings[_path_key(path)] = EpisodeMapping(path, identity or EpisodeIdentity(absolute=number if season is None else None, season=season, episode=number if season is not None else None), interpretation, resolution)
 
     return result

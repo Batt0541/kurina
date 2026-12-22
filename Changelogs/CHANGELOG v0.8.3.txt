@@ -20,3 +20,8 @@ Synthetic acceptance complete. Native real-media acceptance pending.
     Distinguish missing preferences from unresolved observed content.
 
 Synthetic regression evidence only. Real-media acceptance remains open.
+
+Episode order reconciliation (unreleased)
+- Preserve explicit release numbers alongside sequence positions and canonical provider identities.
+- Preview a supported regrouping once per assessment and recheck evidence before writing.
+- Report unresolved numbering separately and retain every selected file in integrity checks.

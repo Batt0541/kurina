@@ -31,11 +31,15 @@ def index_order(selected, absolute, source: str) -> TitleDB:
         if eid in by_id and by_id[eid][:2] != pair:
             issue = "one provider episode ID claims conflicting episode numbers"
             result.provider_issues[pair] = result.provider_issues[by_id[eid][:2]] = issue
+        if row.get("seasonName"):
+            result.season_names[season] = str(row["seasonName"])
         owners[pair] = eid
         title = title or result.by_season_episode.get(pair, "")
         result.by_season_episode[pair] = title
         by_id[eid] = (season, episode, title)
 
+    result.episode_ids = owners
+    result.identity_conflicts = {pair for pair in result.provider_issues if pair[0] > 0}
     for pair, title in result.by_season_episode.items():
         if not title:
             result.provider_issues.setdefault(pair, "no trusted English or Latin/romaji title")

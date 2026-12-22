@@ -410,3 +410,7 @@ Before release, verify actual streams, attachments, playback, managed
 destinations and Assessment Fix on representative media and native macOS.
 
 Native acceptance for unreleased v0.8.3-rc1 is pending. Follow the [real-media guide](ACCEPTANCE%20v0.8.3.md).
+
+## Episode order regression
+
+Run `python -m pytest tests/test_episode_order.py`. Exercise 114 synthetic files grouped 15/16/10/32/25/16 against multiple provider splits. Check positions 99 and 100 across a boundary, full ledger coverage, canonical output readback and original provenance. Retain literal, absolute and collection-local controls. Exercise partial title anchors, missing files, gaps, duplicates, specials, conflicting provider orders, refusal, changed evidence and a changed plan before writing. Synthetic readback does not establish native media acceptance.

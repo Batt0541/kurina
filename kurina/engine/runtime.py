@@ -1521,7 +1521,26 @@ def title_db_from_tvdb_cache(cache_path: Path, order_key: str = "official") -> T
         selected = orders.get("official", [])
         order_key = "official"
     absolute = orders.get("absolute", [])
-    return index_order(selected, absolute, f"TheTVDB cache: {cache_path.name} · {order_key}")
+    result = index_order(selected, absolute, f"TheTVDB cache: {cache_path.name} · {order_key}")
+    result.cache_path = cache_path
+    result.order = order_key
+    names = data.get("season_names") or {}
+    labels = names.get(order_key) if isinstance(names, dict) else None
+    if isinstance(labels, dict):
+        result.season_names.update({int(k): v for k, v in labels.items()
+                                    if str(k).isdecimal() and isinstance(v, str)})
+    for key, rows in orders.items():
+        if key in {order_key, "absolute"} or not isinstance(rows, list):
+            continue
+        alternate = index_order(rows, [], key)
+        if not alternate.identity_conflicts:
+            result.other_orders[key] = tuple(eid for pair, eid in sorted(alternate.episode_ids.items()) if pair[0])
+    # Compare complete absolute sequences by stable ID, never by assuming
+    # their ordinal numbers are season-relative provider coordinates.
+    if result.by_absolute and not result.conflicting_absolutes:
+        absolute_ids = [result.episode_ids[row[:2]] for _, row in sorted(result.by_absolute.items()) if row[0]]
+        result.other_orders["absolute"] = tuple(absolute_ids)
+    return result
 
 
 def load_titles(script_dir: Path, profile: dict) -> TitleDB:
@@ -1817,7 +1836,28 @@ def build_episode_identity_inference(
     )
 
 
-def confirm_episode_mapping(inference):
+def confirm_episode_mapping(inference, previous=None):
+    decision = inference.translation if inference else None
+    if decision:
+        if decision.state != "pending":
+            return
+        saved = previous.translation if previous else None
+        if decision.matches(saved):
+            accepted = True
+        else:
+            print("\n".join(decision.preview_lines()))
+            accepted = input("Use this provider mapping for this batch? [y/N] ").strip().lower() in {"y", "yes"}
+        decision.state = "confirmed" if accepted else "declined"
+        for path in decision.coordinates:
+            resolution = inference.mapping_for(path).resolution
+            if accepted and resolution.action is ResolutionAction.ASK:
+                resolution.action = ResolutionAction.AUTO
+                resolution.reason = "Release order confirmed for this selection"
+            elif not accepted:
+                resolution.reason = "Translation declined. Review the selected provider order."
+        if accepted:
+            inference.batch_resolution.action = ResolutionAction.AUTO
+        return
     if not inference or not inference.preview or inference.preview_answered:
         return
     inference.preview_answered = True
@@ -1859,6 +1899,8 @@ def episode_identity_inference_report_lines(inference: Optional[EpisodeBatchInfe
         return []
     lines = ["IDENTITY INFERENCE", "────────────────────────────────────────"]
     lines.extend(inference.summary_lines())
+    if inference.translation:
+        lines.extend(inference.translation.diagnostics())
     if inference.batch_resolution and inference.batch_resolution.hypothesis:
         lines.append("  Supporting evidence:")
         for evidence in inference.batch_resolution.evidence:
@@ -2000,6 +2042,19 @@ def identify_episode(source: Path, profile: dict, titles: TitleDB, plan: Episode
     alias_used = raw_pair is not None and plex_pair is not None and raw_pair != plex_pair
 
     mapping = episode_inference.mapping_for(source) if episode_inference else None
+    translation = episode_inference.translation if episode_inference else None
+    if translation and source in translation.sources and not alias_used:
+        if not translation.confirmed:
+            plan.numbering_issue = f"Numbering translation {translation.state}: {translation.reason}"
+            plan.reviews.append(plan.numbering_issue)
+            return
+        plan.coordinate = translation.coordinates[source]
+        if (titles.order != plan.coordinate.order or
+                titles.episode_ids.get(plan.coordinate.canonical) != plan.coordinate.provider_id):
+            plan.numbering_issue = "Provider episode changed. Reassess the numbering scheme."
+            plan.reviews.append(plan.numbering_issue)
+            return
+        plan.info.append(plan.coordinate.describe())
     if len(set(explicit_pairs(source.stem))) > 1:
         plan.reviews.append("Conflicting explicit episode identifiers. Verify the source numbering.")
         return
@@ -2092,6 +2147,7 @@ def identify_episode(source: Path, profile: dict, titles: TitleDB, plan: Episode
 
     if (
         not alias_used
+        and plan.coordinate is None
         and plan.source_season is not None
         and plan.identity.season is not None
         and plan.source_season != plan.identity.season
@@ -3019,6 +3075,8 @@ def record_processing(manifest: dict, plan: EpisodePlan, output_path: Path, acti
     new_record = make_processing_record(plan, output_path, action, retained=True)
     plan.processed_output = output_path
     new_record["observation_id"] = plan.observation_id
+    if plan.coordinate:
+        new_record["numbering"] = vars(plan.coordinate)
     new_record["track_dispositions"] = plan.track_dispositions
     new_record["authorisations"] = [vars(d) for d in plan.decisions]
     new_record["track_decisions"] = dict(plan.exclusion_reasons)
@@ -6413,7 +6471,8 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
 
     expected_outputs = {p.processed_output or p.output: p for p in expected_plans}
     episode_inference = build_episode_identity_inference(script_dir, library_root, files, profile, titles)
-    confirm_episode_mapping(episode_inference)
+    if not expected_plans:
+        confirm_episode_mapping(episode_inference)
     selection.inference = episode_inference
     print_episode_identity_inference(episode_inference)
 
@@ -6447,6 +6506,12 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
             )
             if path in expected_outputs:
                 original = expected_outputs[path]
+                if original.coordinate:
+                    coordinate = original.coordinate
+                    if (titles.order != coordinate.order or
+                            titles.episode_ids.get((plan.identity.season, plan.identity.episode)) != coordinate.provider_id):
+                        plan.reviews.append("Provider order or episode identity changed after translation")
+                        original.numbering_issue = plan.reviews[-1]
                 reconcile_output_decisions(original, plan, profile)
                 for ambiguity in plan.ambiguities:
                     message = f"{path.name}: {ambiguity['message']}"
@@ -6843,6 +6908,7 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         "technical_reports": {"health": str(report), "needs_attention": str(wanted)},
         "selection": [{"id": item.key, "source": str(item.source), "excluded": item.exclusion,
                        "issue": item.issue, "resolved": item.resolved,
+                       "numbering": vars(item.plan.coordinate) if item.plan and item.plan.coordinate else None,
                        "tracks": item.plan.track_dispositions if item.plan else {}}
                       for item in selection.items.values()],
         "counts": {
@@ -9213,6 +9279,9 @@ def _episode_row_is_naming_only(row: dict) -> bool:
     if row.get("selection_issues") or row.get("critical_issues") or row.get("missing_preferred"):
         return False
     details = [str(x) for x in row.get("normalisation", [])]
+    # A translated release must go through managed output, never in-place rename.
+    if any(getattr(f.get("plan"), "coordinate", None) for f in row.get("files", [])):
+        return False
     return bool(details) and all(msg.startswith("Filename should be ") for msg in details)
 
 
@@ -9271,6 +9340,48 @@ def _fix_assessment_naming_rows(rows: List[dict], profile: dict, network: Option
     return success
 
 
+def _refresh_order(script_dir, selection, profile, titles, *, handoff):
+    """Recheck the original scope. Never recalculate offsets from just the work queue."""
+    prior = selection.inference
+    if not prior or not prior.translation:
+        return titles
+    if not prior.translation.confirmed:
+        raise ValueError("Confirm the source numbering in a new assessment before processing.")
+    files, _, _ = _assessment_scan_paths(prior.selected_root, profile)
+    if set(files) != {m.path for m in prior.mappings.values()}:
+        raise ValueError("Selected episode files changed. Reassess the complete source folder.")
+    current = load_titles(script_dir, profile) if titles.cache_path else titles
+    batch = build_episode_identity_inference(script_dir, prior.selected_root, files, profile, current)
+    if not batch.translation or not batch.translation.coordinates:
+        raise ValueError("Provider evidence changed. Reassess the release numbering.")
+    if not handoff and not batch.translation.matches(prior.translation):
+        raise ValueError("Numbering evidence changed after planning. Reassess before writing.")
+    confirm_episode_mapping(batch, previous=prior)
+    selection.inference = batch
+    if not batch.translation.confirmed:
+        raise ValueError("The updated provider mapping was not authorised. Reassess before writing.")
+    return current
+
+
+def _order_gate(script_dir, selection, profile, titles, plans, report, *, handoff=False):
+    try:
+        current = _refresh_order(script_dir, selection, profile, titles, handoff=handoff)
+        decision = selection.inference.translation if selection.inference else None
+        if not handoff and decision:
+            for plan in plans:
+                expected = decision.coordinates.get(plan.source)
+                if plan.coordinate != expected or (expected and (
+                        not plan.identity or (plan.identity.season, plan.identity.episode) != expected.canonical)):
+                    raise ValueError("Plan no longer matches the confirmed episode order. Reassess before writing.")
+        return current
+    except (OSError, ValueError, RuntimeError) as exc:
+        for plan in plans:
+            plan.numbering_issue = str(exc)
+            plan.reviews.append(str(exc))
+        write_batch_integrity_report(report, plans, selection=selection, batch_blocked=True)
+        return None
+
+
 def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: List[dict], mkvmerge: str, titles: TitleDB, *, selection=None) -> int:
     """Prepare assessment fixes as one integrity-checked batch.
 
@@ -9297,6 +9408,12 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
         print("No track/content normalisation fixes can be prepared automatically from this assessment.")
         return 0
 
+    previous = selection.inference
+    if previous and previous.translation:
+        titles = _order_gate(script_dir, selection, profile, titles, plans,
+                             processing_reports_dir(profile) / "Assessment Fix Integrity.txt", handoff=True)
+        if titles is None:
+            return 0
     # Reconstruct the same batch-scoped identity context before any baseline
     # rebuild. Numeric-only identities must survive Assessment → Fix just as
     # they do the main Remux workflow.
@@ -9309,7 +9426,9 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
 
     manual_refresh = _track_decision_refresh_requested(profile)
     source_origin_refresh = batch_includes_series_origin(plans)
-    baseline_choice_review = manual_refresh or source_origin_refresh
+    changed_order = (previous and previous.translation and
+                     not episode_inference.translation.matches(previous.translation))
+    baseline_choice_review = manual_refresh or source_origin_refresh or bool(changed_order)
     variant_review_complete = True
     # Fresh evidence is required at the Assessment → Fix boundary. Never
     # substitute a stale track number if the source has changed since review.
@@ -9392,6 +9511,8 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
         print("Cancelled. Existing library files were left untouched.")
         return 0
 
+    if _order_gate(script_dir, selection, profile, titles, plans, integrity_path) is None:
+        return 0
     manifest = load_manifest(output_root, profile)
     collisions = []
     for plan in targets:
@@ -10913,6 +11034,8 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> RunOu
         print("Cancelled. Nothing was remuxed.")
         return selection.outcome
 
+    if _order_gate(script_dir, selection, profile, titles, plans, integrity_report_path) is None:
+        return selection.outcome
     process_log_path = report_dir / f"Remux — {stamp}" / "Processing Log.txt"
     success = 0
     process_results: Dict[str, Tuple[bool, str]] = {}

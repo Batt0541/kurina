@@ -94,3 +94,10 @@ a short note with RC version, candidate ZIP checksum, environment and decisions,
 and any failure messages. Review paths, credentials and private metadata.
 Exclude all media, extracted tracks, fonts, caches and databases. In Finder
 choose Compress on the evidence folder and return only that ZIP for review.
+
+## Native episode order retest
+
+1. Assess the original six-season Saint Seiya release together. Record the selected provider order, season lengths and episode IDs. Confirm 15 + 16 + 10 + 32 + 25 + 16 = 114 source files.
+2. Inspect the batch preview against actual provider titles and boundaries. Check S04E32 at 73, S05E01 at 74, S06E01 at 99, S06E02 at 100 and S06E16 at 114. Decline once and verify no writes. Stop on any ambiguity.
+3. Reassess, approve only a correct proposal and use Remux in the same session. Expect no repeated numbering question. Check all 114 canonical destinations, original coordinates, track policy, output validation and unchanged sources. Record the numbering and execution results separately.
+4. Repeat with a partial season and with exact provider numbering. Verify unresolved offsets prevent writes and literal numbering needs no translation. Repeat DBGT, Yomi, Hades Chapter and Cyberpunk controls.
