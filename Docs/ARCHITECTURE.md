@@ -404,6 +404,14 @@ inspectable prefix, display title and portable filename component. The
 output planner supplies season context only for a matching titled folder.
 This projection never edits the provider cache or identity keys.
 
+The canonical filename is `[Series Name] sXXeXX - [Episode Presentation Title].mkv`.
+`episode_presentation` tries the full label first. For a titled folder such as
+`Omega - Part 1`, it can also match the complete scope `Omega` at a colon
+or dash boundary. The shorter match preserves internal punctuation and
+requires meaningful suffix text. A generic folder supplies no such evidence.
+Generation and the managed naming audit both call `render_output_path`.
+Assessment compares the source filename with the same planned filename.
+
 `application.integrity.Selection` snapshots the discovery scope before
 filtering. Each original path seeds a deterministic observation ID carried
 by the plan across rebuilds and output renames. This is a selection-local

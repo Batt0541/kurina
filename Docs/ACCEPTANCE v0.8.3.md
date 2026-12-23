@@ -4,6 +4,20 @@ Unreleased. Phases 3A–3H are implemented and synthetic acceptance is complete.
 Native real-media acceptance is pending. Base commit
 `32b40e673e973c7b0bd8fe6276963b261a942ded` plus the RC preparation files.
 
+## RC6 naming check only
+
+RC5 native acceptance recorded 97 Omega episodes selected, resolved, translated, processed and verified. Keep that evidence. The full collection checks below are historical reference for this naming retest.
+
+1. Use isolated local copies of four identified episodes with the same cache and titled season folders. Keep the originals untouched. No full batch remux is needed.
+2. Confirm unchanged episode codes and folder labels. Expect these filenames.
+
+   - `Saint Seiya s09e01 - Seiya Saves My Life! Legendary Saint Fighter's Resurrection!.mkv`
+   - `Saint Seiya s10e01 - A New Cloth! Fly, New Pegasus!.mkv`
+   - `Saint Seiya s07e01 - Promise.mkv`
+   - `Saint Seiya s04e02 - Lamentation Triad.mkv`
+
+3. Assess each redundant variant separately. Expect NEEDS NORMALISATION and the canonical filename above. Reassess the canonical copies with otherwise compliant tracks. Require COMPLIANT and a clean managed naming audit. Record any discrepancy.
+
 ## Run Kurina
 
 1. Unzip the candidate into a new local folder. Keep v0.8.2 separate.
@@ -111,8 +125,8 @@ Use separate fresh destinations and preserve the original media. Record the chos
 3. Check a second-group subset and a missing ordinal. Verify that 53 remains S10E02. Stop on unclear scope, conflicting titles or an incorrect destination. Preserve the review reason and provider labels.
 4. After confirming a correct mapping, check the same-session Remux handoff, final selection denominator, track decisions, output validation and source immutability. Repeat the earlier release and collection controls. Synthetic tests cannot establish native acceptance.
 
-## Native provider window retest
+## RC5 provider window reference
 
 Use the original cache with weak season labels. Record the selected series, provider order, regular season lengths and candidate ranges. Assess the original Omega release folders and existing Season 09/10 copies independently. Inspect PROVIDER WINDOW SEARCH and check the actual titles at positions 1, 51, 52 and 97. Expect one proposal covering 97/97 and no whole-series fallback. If alternatives tie, preserve the report and stop before writing.
 
-Approve only a verified range. Confirm the same-session Remux handoff reuses the decision, then verify all 97 outputs against the original selection, track policy and source immutability. Repeat the Lost Canvas reset and earlier release controls. Native acceptance remains pending.
+Approve only a verified range. Confirm the same-session Remux handoff reuses the decision, then verify all 97 outputs against the original selection, track policy and source immutability. Repeat the Lost Canvas reset and earlier release controls only for a full regression run.

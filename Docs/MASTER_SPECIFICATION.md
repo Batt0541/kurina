@@ -1146,10 +1146,9 @@ Account for every originally selected file and track through Assessment, Fix
 and final verification, including explicit user exclusions. Success requires
 evidence against that original scope.
 
-Keep provider facts and identity intact. Remove a repeated season label
-only when the titled folder carries that context, a complete multi-word
-prefix matches across safe punctuation, case and spacing differences,
-and meaningful episode text remains after a delimiter. Sanitise last.
+Structural season/subseries/arc context belongs in the containing folder or presentation metadata and must not be redundantly repeated in the canonical episode filename when it is only a provider title prefix.
+
+Keep provider facts and identity intact. When the titled folder carries the context, prefer a complete multi-word season label across safe punctuation, case and spacing differences. For a numbered part, the exact scope preceding the part marker may also match a delimited episode prefix. Keep standalone one-word labels, loose overlaps and titles without meaningful remaining text. Sanitise last.
 Missing presentation evidence affects only the selected item's naming.
 
 Count selected files, without inferring gaps in the rest of the series.

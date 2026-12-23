@@ -15,6 +15,8 @@ Synthetic acceptance complete. Native real-media acceptance pending.
 
 3G  Remove confirmed redundant season prefixes from episode presentation
     while retaining raw provider facts and legitimate title punctuation.
+    Recognise a delimited subseries prefix from a numbered part folder
+    in both filename generation and verification. Keep folder names intact.
 3H  Reconcile the original selection across Assessment Fix, track decisions
     and output readback. Report execution separately from selection success.
     Distinguish missing preferences from unresolved observed content.
