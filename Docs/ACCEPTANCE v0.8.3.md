@@ -101,3 +101,12 @@ choose Compress on the evidence folder and return only that ZIP for review.
 2. Inspect the batch preview against actual provider titles and boundaries. Check S04E32 at 73, S05E01 at 74, S06E01 at 99, S06E02 at 100 and S06E16 at 114. Decline once and verify no writes. Stop on any ambiguity.
 3. Reassess, approve only a correct proposal and use Remux in the same session. Expect no repeated numbering question. Check all 114 canonical destinations, original coordinates, track policy, output validation and unchanged sources. Record the numbering and execution results separately.
 4. Repeat with a partial season and with exact provider numbering. Verify unresolved offsets prevent writes and literal numbering needs no translation. Repeat DBGT, Yomi, Hades Chapter and Cyberpunk controls.
+
+## Native scoped numbering retest
+
+Use separate fresh destinations and preserve the original media. Record the chosen order, cached season names, counts and IDs. Test the original release folders and existing canonical-folder copies independently.
+
+1. Assess Omega. Check for one collection preview with 97 selected, 97 mapped and zero unresolved. Verify positions 1, 51, 52 and 97 against S09E01, S09E51, S10E01 and S10E46 in the expected catalogue. Reject any proposal starting at the parent series premiere. Verify actual titles before approval.
+2. Assess Lost Canvas. Confirm both groups start at 01 and map to S07 and S08 with 13 each. The canonical folders should require no translation. Check all 26 identities.
+3. Check a second-group subset and a missing ordinal. Verify that 53 remains S10E02. Stop on unclear scope, conflicting titles or an incorrect destination. Preserve the review reason and provider labels.
+4. After confirming a correct mapping, check the same-session Remux handoff, final selection denominator, track decisions, output validation and source immutability. Repeat the earlier release and collection controls. Synthetic tests cannot establish native acceptance.

@@ -25,3 +25,7 @@ Episode order reconciliation (unreleased)
 - Preserve explicit release numbers alongside sequence positions and canonical provider identities.
 - Preview a supported regrouping once per assessment and recheck evidence before writing.
 - Report unresolved numbering separately and retain every selected file in integrity checks.
+
+Scoped numbering (unreleased)
+- Recognise embedded release-season tokens and distinguish season resets from continuous subseries ordinals.
+- Preview confirmed collection boundaries, retain source numbering through gaps and request review for ambiguous offsets.

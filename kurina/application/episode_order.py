@@ -1,7 +1,8 @@
-"""Reconcile explicit release coordinates within the selected provider order."""
+"""Reconcile release coordinates within the selected provider order."""
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Optional
 import os
 
 from kurina.application.decisions import policy_key
@@ -13,6 +14,21 @@ def code(pair):
     return "S%02dE%02d" % pair
 
 
+@dataclass(frozen=True)
+class NumberingScope:
+    name: str
+    mode: str
+    groups: tuple
+    season_sizes: tuple
+
+    def lines(self):
+        return [
+            f"Source scope: {self.name} · {self.mode}",
+            "Source groups: " + ", ".join(f"S{s:02} {start}–{end}" for s, start, end in self.groups),
+            "Provider scope: " + ", ".join(f"S{s:02} ({size})" for s, size in self.season_sizes),
+        ]
+
+
 @dataclass
 class OrderDecision:
     order: str
@@ -22,6 +38,12 @@ class OrderDecision:
     coordinates: dict = field(default_factory=dict)
     reason: str = ""
     state: str = "unresolved"
+    scope: Optional[NumberingScope] = None
+
+    def scope_lines(self):
+        if not self.scope:
+            return []
+        return [*self.scope.lines(), f"Literal coverage: {len(self.sources)-self.invalid}/{len(self.sources)}"]
 
     @property
     def confirmed(self):
@@ -45,11 +67,11 @@ class OrderDecision:
         return ["EPISODE ORDER TRANSLATION",
                 f"Release seasons: {len({s for s, _ in self.sources.values()})} · TheTVDB order: {self.order}",
                 f"Literal coordinates absent: {self.invalid} · proposed coverage: {len(rows)}/{len(self.sources)}",
-                self.reason, *examples]
+                *self.scope_lines(), self.reason, *examples]
 
     def diagnostics(self):
         mapped = len(self.coordinates) if self.confirmed else 0
-        lines = ["NUMBERING SCHEME", f"Release-specific season numbering → TheTVDB {self.order}",
+        lines = ["NUMBERING SCHEME", *self.scope_lines(), f"Release-specific season numbering → TheTVDB {self.order}",
                  f"Translation: {self.state} · {self.reason}",
                  f"Selected regular episodes: {len(self.sources)} · mapped: {mapped} · unresolved: {len(self.sources)-mapped}"]
         if self.confirmed:

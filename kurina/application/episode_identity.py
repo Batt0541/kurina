@@ -18,6 +18,7 @@ from kurina.domain.inference import (
     resolve_hypotheses,
 )
 from kurina.domain.discovery import DiscoveryManifest
+from .scoped_order import EMBEDDED, reconcile_scope
 from .episode_order import OrderDecision, reconcile_order
 from .series import ORDINAL, explicit_pairs, release_stem
 from kurina.domain.media import EpisodeIdentity, TitleDB
@@ -25,6 +26,7 @@ from kurina.domain.text import normalise_text
 
 
 class NumberingInterpretation(str, Enum):
+    SCOPED_ABSOLUTE = "scoped-absolute"
     RELEASE = "noncanonical-season-relative"
     COLLECTION = "collection-local"
     ABSOLUTE = "absolute"
@@ -126,9 +128,9 @@ def numeric_episode_number(path: Path) -> Optional[int]:
 def parse_season_number(value: str) -> Optional[int]:
     match = _SEASON_NUMBER_RE.fullmatch(str(value or "").strip())
     if not match:
-        return None
-    value = int(match.group(1))
-    return value if value >= 0 else None
+        groups = EMBEDDED.findall(str(value or ""))
+        return int(groups[0]) if len(groups) == 1 else None
+    return int(match.group(1))
 
 
 def season_context_for_path(path: Path, selected_root: Path) -> Optional[int]:
@@ -333,6 +335,10 @@ def build_episode_batch_inference(
                 number = value
         if marker:
             number = int(marker[1])
+        if number is None and folder is not None:
+            prefix = re.match(r"^(\d{1,3})\s+[-–—]\s+", release_stem(path.stem))
+            if prefix and int(prefix[1]) not in {480, 576, 720}:
+                number = int(prefix[1])
         if number is None and discovery_manifest is not None:
             number = discovery_manifest.episode_ordinal_for(path)
         if number:
@@ -447,7 +453,9 @@ def build_episode_batch_inference(
     translation = None
     if len(explicit) == len(files):
         translation = reconcile_order(explicit, conflicts, selected_root, profile, titles)
-        result.translation = translation
+    elif not affected and all(s == 0 for s, _ in explicit.values()):
+        translation = reconcile_scope(numeric_rows, selected_root, profile, titles)
+    result.translation = translation
     if translation:
         coordinates = translation.coordinates
         numeric_rows = [(p, coordinates[p].canonical[1], coordinates[p].canonical[0])
@@ -526,7 +534,11 @@ def build_episode_batch_inference(
 
     for path, number, season in numeric_rows:
         discovered_number = discovery_manifest.episode_ordinal_for(path) if discovery_manifest is not None else None
-        if path in explicit:
+        if translation and path in translation.coordinates:
+            ordinal_evidence = Evidence("episode.source-coordinate",
+                                        "Release identifies S%02dE%02d" % translation.sources[path],
+                                        90, source="source-structure")
+        elif path in explicit:
             ordinal_evidence = Evidence("episode.explicit-pair",
                                         "Filename identifies source S%02dE%02d" % explicit[path], 97, source="filename")
         elif ORDINAL.search(release_stem(path.stem)):
@@ -570,7 +582,7 @@ def build_episode_batch_inference(
             if path in proposal:
                 interpretation = NumberingInterpretation.COLLECTION
                 evidence.append(Evidence("episode.collection", reason, 85, source="folder/provider"))
-            elif path not in explicit:
+            elif path not in explicit and not (translation and path in translation.sources):
                 evidence.append(Evidence("episode.season-folder", f"Season folder supplies Season {season:02d}",
                                          88, scope="path", source="folder-structure"))
             title = titles.by_season_episode.get(pair, "")
@@ -678,7 +690,9 @@ def build_episode_batch_inference(
             resolution.confidence = Confidence.MEDIUM
             resolution.reason = reason + ". Verify numbering before processing."
         if translation and path in translation.sources:
-            interpretation = NumberingInterpretation.RELEASE
+            interpretation = (NumberingInterpretation.SCOPED_ABSOLUTE
+                              if translation.scope and translation.scope.mode == "scoped absolute"
+                              else NumberingInterpretation.RELEASE)
             if not any(flag.blocks for flag in flags):
                 resolution.action = ResolutionAction.ASK
                 resolution.confidence = Confidence.MEDIUM

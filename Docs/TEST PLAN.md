@@ -414,3 +414,7 @@ Native acceptance for unreleased v0.8.3-rc1 is pending. Follow the [real-media g
 ## Episode order regression
 
 Run `python -m pytest tests/test_episode_order.py`. Exercise 114 synthetic files grouped 15/16/10/32/25/16 against multiple provider splits. Check positions 99 and 100 across a boundary, full ledger coverage, canonical output readback and original provenance. Retain literal, absolute and collection-local controls. Exercise partial title anchors, missing files, gaps, duplicates, specials, conflicting provider orders, refusal, changed evidence and a changed plan before writing. Synthetic readback does not establish native media acceptance.
+
+## Scoped release numbering
+
+Run `python -m pytest tests/test_scoped_order.py`. Use a valid 100-episode series prefix as a false-positive control. Verify both embedded and canonical Omega groups through the 51/52 boundary, a different provider split, Lost Canvas resets and canonical 7/8. Check partial ranges, gaps, duplicates, explicit and structural specials, conflicting titles, unavailable IDs, ambiguous labels and changed confirmation context. Retain the original 114-file release, Hades, DBGT and explicit S02 controls.

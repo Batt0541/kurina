@@ -1172,3 +1172,12 @@ Explicit SxxEyy identifies the source coordinate strongly, but source and provid
 Keep the release coordinate as provenance. Sequence identity is the episode's one-based position in a supported regular episode order. The canonical coordinate identifies the episode in the selected provider order and determines destination numbering and title.
 
 Prefer compatible literal numbering. A different grouping may cross a provider season boundary inside a single source season. Require corroborated series, sequence and provider evidence and batch authorisation before changing destinations. Counts alone cannot authorise translation. Keep specials separate. Unresolved or conflicting mappings must block processing with an explanation and retain the original selection denominator.
+
+## Scoped episode numbering
+
+Source scope + source coordinate → sequence identity → canonical coordinate.
+
+A structural season identifies source grouping but does not prove that the episode ordinal is season-relative.
+A numeric sequence starting at 1 does not prove that it begins at provider series episode 1.
+
+Test repeated numbering against individual release seasons and continuous numbering against the identified collection. Preserve observed positions through gaps. Require independent scope evidence and a single supported mapping before asking for batch approval. Conflicting or ambiguous offsets require review. Keep specials separate and retain every selected file in the ledger.
