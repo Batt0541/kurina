@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections import Counter, defaultdict
+from collections import defaultdict
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
+from .series import ORDINAL, PAIR, release_stem
+from .episode_identity import season_context_for_path
 from kurina.domain.discovery import (
     BatchFilenameGrammar,
     DiscoveryManifest,
@@ -18,13 +20,6 @@ _NUMBER_RE = re.compile(r"\d+")
 _QUALITY_NUMBERS = {2160, 1080, 720, 576, 540, 480, 360, 264, 265}
 _SPACE_RE = re.compile(r"\s+")
 _SEP_RE = re.compile(r"[._\-–—]+")
-_STRONG_EXPLICIT_EPISODE_MARKER_RE = re.compile(
-    r"(?i)(?:\bs[\s._-]*0*\d{1,3}[\s._-]*e[\s._-]*0*\d{1,4}\b|"
-    r"\b\d{1,3}[\s._-]*x[\s._-]*0*\d{1,4}\b|"
-    r"\b(?:episode|ep)[\s._-]*0*\d{1,4}\b)"
-)
-_BARE_E_EPISODE_MARKER_RE = re.compile(r"(?i)\be[\s._-]*0*(\d{1,4})\b")
-
 
 
 def _path_key(path: Path) -> Path:
@@ -82,12 +77,6 @@ def _candidate_template(stem: str, spans: Sequence[NumericSpan], slot: int, *, p
     return _normalise_shape_text("".join(parts))
 
 
-def _attached_marker(stem: str, span: NumericSpan) -> str:
-    before = stem[:span.start]
-    match = re.search(r"(?i)([a-z]{1,12})\s*$", before)
-    return (match.group(1).casefold() if match else "")
-
-
 def _is_contiguous(values: Sequence[int]) -> bool:
     unique = sorted(set(int(v) for v in values))
     if len(unique) < 2:
@@ -95,154 +84,74 @@ def _is_contiguous(values: Sequence[int]) -> bool:
     return unique == list(range(unique[0], unique[-1] + 1))
 
 
-def _infer_batch_filename_grammar(observations: Sequence[MediaObservation]) -> Optional[BatchFilenameGrammar]:
-    """Infer the changing ordinal dimension of a release *across the batch*.
-
-    This intentionally reasons about a population of filenames rather than
-    parsing each filename independently.  Invariant years, series numbers,
-    resolution numbers and release revisions therefore become background facts
-    instead of competing with the episode ordinal.
-    """
-    total = len(observations)
-    if total < 2:
+def _ordinal_slot(item: MediaObservation) -> Optional[NumericSpan]:
+    """Admit one defensible slot per file. Never infer a slot from technical fields."""
+    stem = item.stem
+    clean = release_stem(stem)
+    offset = len(stem) - len(clean)
+    pair = PAIR.search(clean)
+    ordinal = ORDINAL.search(clean)
+    if pair or ordinal:
+        start = pair.start(2 if pair[2] else 4) if pair else ordinal.start(1)
+        return next((s for s in item.numeric_spans if s.start == start + offset), None)
+    if re.search(r"(?i)\b(?:extras?|bonus|trailer|featurette|sample|preview|specials?)\b", clean):
         return None
+    slots = []
+    for span in item.numeric_spans:
+        if span.start < offset or not 1 <= span.value <= 9999:
+            continue
+        before, after = stem[:span.start], stem[span.end:]
+        if before.rfind("[") > before.rfind("]") or before.rfind("(") > before.rfind(")"):
+            continue
+        if span.value in _QUALITY_NUMBERS or 1900 <= span.value <= 2099:
+            continue
+        if re.search(r"(?i)[a-z]$", before) or re.match(r"(?i)(?!v\d)[a-z]", after):
+            continue
+        slots.append(span)
+    return slots[0] if len(slots) == 1 else None
 
-    by_numeric_count: Dict[int, List[MediaObservation]] = defaultdict(list)
+
+def _cohort_grammars(root: Path, observations: Sequence[MediaObservation]) -> Tuple[BatchFilenameGrammar, ...]:
+    groups = defaultdict(list)
     for item in observations:
-        if item.numeric_spans:
-            by_numeric_count[len(item.numeric_spans)].append(item)
-    if not by_numeric_count:
-        return None
+        span = _ordinal_slot(item)
+        if span is not None:
+            prefix = _candidate_template(item.stem, item.numeric_spans, span.index, prefix_only=True)
+            groups[item.path.parent, span.index, prefix].append((item, span))
 
-    # Work from the dominant numeric shape. A few extras with unrelated naming
-    # should not prevent discovery of the main episodic release grammar.
-    numeric_count, cohort = max(by_numeric_count.items(), key=lambda row: len(row[1]))
-    cohort_ratio = len(cohort) / max(1, total)
-    if len(cohort) < 2 or cohort_ratio < 0.60:
-        return None
-
-    candidates: List[Tuple[int, int, str, Dict[Path, int], List[str], bool, bool, float]] = []
-    for slot in range(numeric_count):
-        values = [item.numeric_spans[slot].value for item in cohort]
-        unique = len(set(values))
-        if unique < 2:
+    grammars = []
+    for (_, slot, prefix), rows in groups.items():
+        # Demand a structural anchor for the cohort. Padded 01..09 can
+        # corroborate 10..22 without licensing arbitrary franchise numbers.
+        first = rows[0][0]
+        structural = season_context_for_path(first.path, root) is not None
+        if not structural and not any(
+            span.raw.startswith("0") or not item.stem[:span.start].strip()
+            or PAIR.search(release_stem(item.stem)) or ORDINAL.search(release_stem(item.stem))
+            or re.search(r"[-–—]\s*$", item.stem[:span.start]) and item.stem[span.end:].strip().startswith("[")
+            for item, span in rows
+        ):
             continue
-        # A changing year or resolution dimension is release metadata, not an
-        # episode ordinal. Provider validation would catch it later, but media-
-        # kind inference should not become overconfident in the first place.
-        if sum(1 for value in values if 1900 <= value <= 2099) / len(values) >= 0.60:
+        numbers = {_path_key(item.path): span.value for item, span in rows}
+        values = sorted(set(numbers.values()))
+        # A partial season may contain only one clearly delimited ordinal.
+        if len(values) < 2 and not (
+            structural and re.search(r"[-–—]\s*$", first.stem[:rows[0][1].start])
+        ):
             continue
-        if sum(1 for value in values if value in _QUALITY_NUMBERS) / len(values) >= 0.60:
-            continue
-
-        full_templates = [
-            _candidate_template(item.stem, item.numeric_spans, slot, prefix_only=False)
-            for item in cohort
-        ]
-        prefix_templates = [
-            _candidate_template(item.stem, item.numeric_spans, slot, prefix_only=True)
-            for item in cohort
-        ]
-        common_full, full_count = Counter(full_templates).most_common(1)[0]
-        common_prefix, prefix_count = Counter(prefix_templates).most_common(1)[0]
-        full_ratio = full_count / len(cohort)
-        prefix_ratio = prefix_count / len(cohort)
-
-        markers = [_attached_marker(item.stem, item.numeric_spans[slot]) for item in cohort]
-        marker, marker_count = Counter(markers).most_common(1)[0]
-        marker_ratio = marker_count / len(cohort) if marker else 0.0
-        explicit_marker = marker in {"e", "ep", "episode", "part", "pt", "chapter", "chap"}
-
+        templates = {_candidate_template(item.stem, item.numeric_spans, slot) for item, _ in rows}
         contiguous = _is_contiguous(values)
-        starts_at_one = min(values) == 1
-        unique_ratio = unique / len(cohort)
-
-        # Strongest signal is one stable release grammar around a changing
-        # numeric slot.  A stable prefix is enough when episode titles vary after
-        # the ordinal.  Explicit E/Ep markers and a clean 1..N sequence add
-        # corroboration without being required.
-        template_ratio = max(full_ratio, prefix_ratio)
-        score = 0
-        score += int(round(48 * template_ratio))
-        score += int(round(22 * min(1.0, unique_ratio)))
+        reasons = [f"{len(rows)} files share numeric slot {slot + 1} with {len(values)} distinct ordinals"]
         if contiguous:
-            score += 16
-        if starts_at_one:
-            score += 5
-        if explicit_marker and marker_ratio >= 0.60:
-            score += 12
-        if cohort_ratio >= 0.90:
-            score += 8
-        elif cohort_ratio >= 0.75:
-            score += 4
-        score = min(100, score)
-
-        # Guard against years/revision fields in heterogeneous movie folders:
-        # the changing slot must either live inside a stable repeated grammar,
-        # carry an episode-like marker, or form a clean sequence starting at 1.
-        plausible = (
-            template_ratio >= 0.60
-            or (explicit_marker and marker_ratio >= 0.60)
-            or (contiguous and starts_at_one and cohort_ratio >= 0.75)
-        )
-        if not plausible or score < 60:
-            continue
-
-        # Keep only files conforming to the best candidate template. This allows
-        # unrelated extras to stay outside the inferred episode grammar.
-        use_full = full_ratio >= prefix_ratio
-        common_template = common_full if use_full else common_prefix
-        mappings: Dict[Path, int] = {}
-        for item, rendered_full, rendered_prefix in zip(cohort, full_templates, prefix_templates):
-            rendered = rendered_full if use_full else rendered_prefix
-            if rendered == common_template:
-                mappings[_path_key(item.path)] = item.numeric_spans[slot].value
-
-        reasons = [
-            f"{len(mappings)}/{total} media file(s) share one repeated filename grammar",
-            f"numeric slot {slot + 1} varies across {len(set(mappings.values()))} distinct value(s)",
-        ]
-        if contiguous:
-            lo, hi = min(mappings.values()), max(mappings.values())
-            reasons.append(f"the varying values form a contiguous {lo}–{hi} sequence")
-        if explicit_marker and marker:
-            reasons.append(f"the varying number is consistently marked by {marker.upper()}")
-
-        candidates.append((
-            score,
-            slot,
-            common_template,
-            mappings,
-            reasons,
-            contiguous,
-            starts_at_one,
-            len(mappings) / max(1, total),
-        ))
-
-    if not candidates:
-        return None
-    candidates.sort(key=lambda row: (row[0], len(row[3]), len(set(row[3].values()))), reverse=True)
-    best = candidates[0]
-    if len(candidates) > 1 and best[0] - candidates[1][0] < 8:
-        # Two equally convincing changing numeric dimensions are not a safe
-        # episode grammar. The episode layer can still use explicit SxxEyy etc.
-        return None
-
-    score, slot, template, mappings, reasons, contiguous, starts_at_one, coverage = best
-    return BatchFilenameGrammar(
-        label="batch-inferred episode ordinal",
-        number_slot=slot,
-        episode_numbers=mappings,
-        covered_files=len(mappings),
-        total_files=total,
-        unique_numbers=len(set(mappings.values())),
-        contiguous=contiguous,
-        starts_at_one=starts_at_one,
-        common_template=template,
-        coverage_ratio=coverage,
-        confidence_score=score,
-        reasons=reasons,
-    )
+            reasons.append(f"the varying values form a contiguous {values[0]}–{values[-1]} sequence")
+        grammars.append(BatchFilenameGrammar(
+            label="cohort episode ordinal", number_slot=slot, episode_numbers=numbers,
+            covered_files=len(numbers), total_files=len(observations), unique_numbers=len(values),
+            contiguous=contiguous, starts_at_one=values[0] == 1,
+            common_template=next(iter(templates)) if len(templates) == 1 else prefix,
+            coverage_ratio=len(numbers) / len(observations),
+            confidence_score=94 if contiguous else 82, reasons=reasons))
+    return tuple(sorted(grammars, key=lambda g: (-g.covered_files, g.common_template)))
 
 
 def build_discovery_manifest(*, selected_root: Path, files: Sequence[Path]) -> DiscoveryManifest:
@@ -260,19 +169,12 @@ def build_discovery_manifest(*, selected_root: Path, files: Sequence[Path]) -> D
             numeric_spans=_numeric_spans(path.stem),
         ))
 
-    grammar = _infer_batch_filename_grammar(observations)
-    summary: List[str] = [f"Filesystem discovery found {len(observations)} supported media file(s)"]
-    if grammar is not None:
-        summary.append(
-            f"Inferred repeated filename grammar for {grammar.covered_files}/{grammar.total_files} file(s): "
-            f"{grammar.common_template}"
-        )
-        if grammar.episode_numbers:
-            values = sorted(set(grammar.episode_numbers.values()))
-            summary.append(
-                f"Varying ordinal range: {values[0]}–{values[-1]} ({len(values)} distinct value(s))"
-            )
-    return DiscoveryManifest(selected_root=root, media=observations, episode_grammar=grammar, observations=summary)
+    grammars = _cohort_grammars(root, observations)
+    summary = [f"Filesystem discovery found {len(observations)} supported media file(s)"]
+    summary.extend(f"{g.covered_files} files: {g.common_template}" for g in grammars)
+    return DiscoveryManifest(selected_root=root, media=observations, observations=summary,
+                             episode_grammar=grammars[0] if grammars else None,
+                             episode_grammars=grammars)
 
 
 def explicit_episode_marker_count(manifest: DiscoveryManifest) -> int:
@@ -283,15 +185,16 @@ def explicit_episode_marker_count(manifest: DiscoveryManifest) -> int:
     ordinals across the collection, which avoids classifying one oddly named
     feature file as a Series from a single token.
     """
-    strong = sum(1 for item in manifest.media if _STRONG_EXPLICIT_EPISODE_MARKER_RE.search(item.stem))
+    strong = 0
     bare_rows = []
     for item in manifest.media:
-        match = _BARE_E_EPISODE_MARKER_RE.search(item.stem)
-        if match:
-            bare_rows.append(int(match.group(1)))
-    if len(bare_rows) >= 2 and len(set(bare_rows)) >= 2:
-        return strong + len(bare_rows)
-    return strong
+        stem = release_stem(item.stem)
+        marker = ORDINAL.search(stem)
+        if PAIR.search(stem) or (marker and marker[0].lower().startswith("ep")):
+            strong += 1
+        elif marker:
+            bare_rows.append(int(marker[1]))
+    return strong + (len(bare_rows) if len(set(bare_rows)) >= 2 else 0)
 
 
 __all__ = [

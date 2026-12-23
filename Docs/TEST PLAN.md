@@ -346,3 +346,88 @@ Regression coverage must validate principles, not only one filename:
 - Historical v0.5–v0.8.1 regressions remain green.
 - Protected processing functions remain source-identical to the uploaded v0.8.1
   baseline.
+
+## v0.8.3 first milestone regressions
+
+Run `python -m pytest tests/test_v083.py`, the complete suite and
+`bash scripts/release.sh --check`. The new fixtures are synthetic filenames,
+empty directory entries and local provider doubles.
+
+| Selection | Expected evidence |
+|---|---|
+| Saint Seiya Hades | 31 selected and resolved, 13 in S04, 12 in S05, 6 in S06 |
+| Ghost in the Shell | Clean title, 10/10 despite untranslated Special, only E05 affected if its title is missing |
+| Cyberpunk Edgerunners | Clean alias, S02E01–10 in all three profile modes |
+| Albator 84 and DBGT | 22 marked ordinals and 64 numeric absolute identities |
+| Mixed and partial | Reversal invariant, multiple grammars per season, unexplained files retained |
+| Contradictions | Duplicate releases, incompatible explicit evidence and conflicting absolute claims scoped to affected files |
+| Provider | Legacy cache, absent alias, missing season title, selected versus optional orders, competing identities |
+| Negative controls | Movie sequels, changing technical tokens and years, bonus material and release labels |
+
+At the 3A–3C checkpoint, original-media and live-provider acceptance were outstanding. Track semantics,
+regional choices, title-prefix safety and original-selection verification require
+separate regression gates in 3D–3H.
+
+## v0.8.3 semantic track matrix, 3D–3F checkpointed
+
+Run `python -m pytest tests/test_track_resolution.py` and the full release
+check. All inputs are synthetic Matroska metadata. Density probes are mocked.
+
+| Case | Expected outcome |
+|---|---|
+| Hades VOSTFR and undeclared ASS | Block until confirmation. A cohort decision retains 13 matching streams with varying IDs. The command keeps ASS and permits attachments. |
+| Cyberpunk regional pair | Spain preference selects explicitly tagged SPA over SPA-LA across ten plans. Generic SPA remains uncertain. |
+| Portuguese | Distinguish pt-PT from pt-BR by tag or specific title. |
+| Roles | Separate commentary, description, SDH, forced, songs/signs and dialogue. Respect explicit flags and density. |
+| Uncertain evidence | Review conflicts and unknown streams. Cancel preserves the blocker. Explicit exclusion cannot remove required roles. |
+| Choices | Show partial coverage and lower ranks. Keep both when permitted. Resolve by signature under varying order, ID, season and release. |
+| Kurina.db | Require confirmation and reject changed candidate sets. Family alone cannot settle different regions. |
+
+Real-media remux, actual font attachment verification and native macOS
+interaction are separate from synthetic regression coverage.
+
+## 3G–3H synthetic regression matrix
+
+Run `python -m pytest tests/test_selection_integrity.py` with the earlier
+identity and track suites. The output probes use synthetic metadata.
+
+- Saint Seiya S04E02 retains the titled season folder and uses Lamentation
+  Triad. Check punctuation, cache stability, generic folders, partial matches,
+  legitimate colon and hyphen titles and final filename sanitisation.
+- Verify 13 + 12 + 6 selected episodes. Compare 31 verified, 30 verified with
+  one authorised exclusion, 30 with one unresolved and 13 successful Fix
+  operations with 18 unidentified files. Only the first two can complete.
+- Confirm 13 unknown ASS tracks block success until a scoped French full
+  decision preserves each stream in the command. Test a filled role,
+  commentary policy, an explicit exclusion and genuinely absent preferences.
+- Check ten Ghost in the Shell selections with an untranslated Special and
+  then a missing selected title. Check ten Cyberpunk pairs with explicit
+  Spanish regions and ask when the region remains uncertain.
+- Reverse discovery and track order. Reject lost tracks, duplicate claims,
+  missing attachments, codec drift and failed readback of compliant media.
+
+Before release, verify actual streams, attachments, playback, managed
+destinations and Assessment Fix on representative media and native macOS.
+
+Final v0.8.3 passed 384 automated tests and native macOS acceptance for Omega, Lost Canvas and naming. Follow the [real-media guide](ACCEPTANCE%20v0.8.3.md).
+
+RC2 adds 24 synthetic tests in tests/test_rc2.py. Cover Chapter offsets,
+insufficient provider context, Yomi ASS, both Assessment handoffs, standalone
+baseline review, changed candidates, session isolation, scope validation,
+stream labels and six persisted outcomes. Media and provider I/O are simulated.
+
+## Episode order regression
+
+Run `python -m pytest tests/test_episode_order.py`. Exercise 114 synthetic files grouped 15/16/10/32/25/16 against multiple provider splits. Check positions 99 and 100 across a boundary, full ledger coverage, canonical output readback and original provenance. Retain literal, absolute and collection-local controls. Exercise partial title anchors, missing files, gaps, duplicates, specials, conflicting provider orders, refusal, changed evidence and a changed plan before writing. Synthetic readback does not establish native media acceptance.
+
+## Scoped release numbering
+
+Run `python -m pytest tests/test_scoped_order.py`. Use a valid 100-episode series prefix as a false-positive control. Verify both embedded and canonical Omega groups through the 51/52 boundary, a different provider split, Lost Canvas resets and canonical 7/8. Check partial ranges, gaps, duplicates, explicit and structural specials, conflicting titles, unavailable IDs, ambiguous labels and changed confirmation context. Retain the original 114-file release, Hades, DBGT and explicit S02 controls.
+
+## Canonical episode filenames
+
+Run `python -m pytest tests/test_structural_prefix.py`. Check Omega parts 1 and 2, Lost Canvas and Hades through generation, assessment and the managed naming audit. Require COMPLIANT for each canonical name and NEEDS_NORMALISATION with the exact canonical destination for each redundant name. Keep generic folders, lexical overlaps, empty suffixes, provider records and identities unchanged.
+
+## Provider window controls
+
+Run `python -m pytest tests/test_provider_windows.py`. Check generic and absent labels, a partial label, 97 mapped episodes through synthetic readback, duplicate candidate spans, canonical-folder and title tie breaks, different group counts, season resets, specials exclusion, holes and unanchored subsets. Verify refusal and confirmation reuse. A valid whole-series prefix or exact count alone must never authorise a scoped mapping.

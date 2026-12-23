@@ -18,6 +18,8 @@ class EpisodeTerminalState(str, Enum):
 
     SUCCESS = "SUCCESS"
     ALREADY_COMPLIANT = "ALREADY_COMPLIANT"
+    UNRESOLVED = "UNRESOLVED"
+    DEFERRED = "DEFERRED"
     BLOCKED = "BLOCKED"
     FAILED = "FAILED"
     EXPLICITLY_EXCLUDED = "EXPLICITLY_EXCLUDED"
@@ -87,3 +89,20 @@ def missing_expectations(
 ) -> List[BatchExpectation]:
     actual = {(int(season), int(episode)) for season, episode in actual_pairs}
     return [item for item in expectations if item.pair not in actual]
+
+
+@dataclass(frozen=True)
+class RunOutcome:
+    """One terminal result shared by the report, action history and session."""
+    status: str
+    dimensions: tuple = ()
+    reasons: tuple = ()
+    report: str = ""
+
+    def __bool__(self):
+        return self.status in {"success", "success_with_limitations"}
+
+    @property
+    def verdict(self):
+        return {"success_with_limitations": "SUCCESS WITH KNOWN LIMITATIONS",
+                "partial": "REVIEW REQUIRED / PARTIAL"}.get(self.status, self.status.replace("_", " ").upper())

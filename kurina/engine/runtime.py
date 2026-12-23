@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kurina v0.8.2
+"""Kurina v0.8.3
 
 Conservative MKV normaliser for macOS + MKVToolNix.
 
@@ -38,14 +38,17 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from kurina.application.contracts import validate_series_profile_contract
+from kurina.application.decisions import Decision
 from kurina.application.discovery import build_discovery_manifest as _app_build_discovery_manifest
 from kurina.application.episode_identity import (
     EpisodeBatchInference,
+    collection_folder,
     absolute_to_season_episode as _app_absolute_to_season_episode,
     build_episode_batch_inference as _app_build_episode_batch_inference,
     embedded_series_conflict as _app_embedded_series_conflict,
@@ -59,7 +62,12 @@ from kurina.application.media_identity import (
     MediaKindInference,
     build_media_kind_inference as _app_build_media_kind_inference,
 )
+from kurina.application.integrity import Selection, reconcile, regional_equivalents, track_account
+from kurina.application.presentation import episode_presentation
+from kurina.application import track_identity as semantic
+from kurina.application.provider_scope import corroborates_selection, index_order, presentation_title
 from kurina.application.series import (
+    explicit_pairs, filename_hint, filename_consensus,
     clean_series_identity_text as _app_clean_series_identity_text,
     collect_path_identity_hints as _app_collect_path_identity_hints,
     folder_identity_hint as _app_folder_identity_hint,
@@ -71,6 +79,7 @@ from kurina.domain.identity import EvidenceKind, SeriesIdentityHint
 from kurina.domain.inference import ResolutionAction, RiskSeverity
 from kurina.domain.media import EpisodeIdentity, EpisodePlan, ExpectedEpisode, TitleDB, Track
 from kurina.domain.batch import (
+    RunOutcome,
     BatchExpectation,
     EpisodeTerminalState,
     expectations_from_plans,
@@ -107,7 +116,7 @@ from kurina.domain.recovery import (
 )
 
 APP_NAME = "Kurina"
-APP_VERSION = "0.8.2"
+APP_VERSION = "0.8.3"
 LEGACY_APP_NAME = "Media Automator"
 
 MKVMERGE_CANDIDATES = [
@@ -272,8 +281,9 @@ def discovery_manifest_for_folder(folder: Path, files: Optional[List[Path]] = No
 def print_discovery_manifest(manifest: DiscoveryManifest) -> None:
     print("\nDISCOVERY")
     print(f"  Media files: {manifest.media_file_count}")
-    grammar = manifest.episode_grammar
-    if grammar is not None:
+    if manifest.grammars:
+        print(f"  Grammar coverage: {manifest.grammar_coverage}/{manifest.media_file_count}")
+    for grammar in manifest.grammars:
         print(f"  Batch grammar: {grammar.common_template}")
         values = sorted(set(grammar.episode_numbers.values()))
         if values:
@@ -283,8 +293,8 @@ def print_discovery_manifest(manifest: DiscoveryManifest) -> None:
             )
         for reason in grammar.reasons[:3]:
             print(f"  ✓ {reason}")
-    else:
-        print("  No single repeated episode-ordinal grammar was inferred from filenames.")
+    if not manifest.grammars:
+        print("  No repeated episode-ordinal grammar was inferred from filenames.")
 
 
 def build_media_kind_inference_for_folder(script_dir: Path, folder: Path) -> MediaKindInference:
@@ -331,6 +341,7 @@ def print_media_kind_inference(inference: MediaKindInference) -> None:
 
 def resolve_media_kind_for_folder(script_dir: Path, folder: Path) -> Optional[MediaKind]:
     """Resolve Series vs Movie only after the collection-first discovery pass."""
+    _DISCOVERY_MANIFEST_CACHE.pop(_discovery_root_key(folder), None)
     manifest = discovery_manifest_for_folder(folder)
     print_discovery_manifest(manifest)
     inference = build_media_kind_inference_for_folder(script_dir, folder)
@@ -793,60 +804,11 @@ def _clean_series_identity_text(value: str) -> Tuple[str, str]:
 
 
 def series_identity_from_filename(path: Path) -> Optional[SeriesIdentityHint]:
-    """Extract explicit series identity that appears before an episodic token.
-
-    Examples:
-      Sugar (2024) - S02E01 - Home Away from Home.mkv -> Sugar / 2024
-      Show.Name.S01E03.1080p.mkv                    -> Show Name
-
-    This is deliberately conservative: filenames such as "Episode 1.mkv" do
-    not invent a series identity.
-    """
-    stem = path.stem
-    token = re.search(r"(?i)(?<!\w)(?:s\d{1,3}e\d{1,4}|\d{1,3}x\d{1,4})(?!\w)", stem)
-    if not token:
-        return None
-    prefix = stem[:token.start()].strip(" ._-[]()")
-    title, year = _clean_series_identity_text(prefix)
-    key = _series_identity_key(title)
-    if not key or _app_is_generic_series_context(key):
-        return None
-    if re.fullmatch(r"(?i)(?:episode|ep|season|series|show)(?:\s+\d+)?", title.strip()):
-        return None
-    return SeriesIdentityHint(title=title, year=year, source="filename", matches=1, total=1, confidence=0.98, kind=EvidenceKind.FILENAME, path=path)
+    return filename_hint(path)
 
 
 def infer_series_identity_from_media(folder: Path) -> Optional[SeriesIdentityHint]:
-    """Return the strongest repeated filename identity across a selected batch."""
-    media = discover_media_files(folder, limit=250)
-    if not media:
-        return None
-    buckets: Dict[str, Dict[str, Any]] = {}
-    for path in media:
-        hint = series_identity_from_filename(path)
-        if not hint:
-            continue
-        key = _series_identity_key(hint.title)
-        row = buckets.setdefault(key, {"title": hint.title, "years": {}, "count": 0})
-        row["count"] += 1
-        if hint.year:
-            row["years"][hint.year] = row["years"].get(hint.year, 0) + 1
-    if not buckets:
-        return None
-    ordered = sorted(buckets.values(), key=lambda r: r["count"], reverse=True)
-    top = ordered[0]
-    second = ordered[1]["count"] if len(ordered) > 1 else 0
-    count = int(top["count"]); total = len(media)
-    coverage = count / max(1, total)
-    # Require consensus for a batch. A single selected episode with an explicit
-    # title is still useful because there is no competing local evidence.
-    if total > 1 and (coverage < 0.60 or count <= second):
-        return None
-    year = ""
-    if top["years"]:
-        year = sorted(top["years"].items(), key=lambda kv: kv[1], reverse=True)[0][0]
-    confidence = min(0.995, 0.90 + coverage * 0.095)
-    return SeriesIdentityHint(str(top["title"]), year, "filename-consensus", count, total, confidence, EvidenceKind.FILENAME_CONSENSUS, folder, 0)
+    return filename_consensus(folder, discovery_manifest_for_folder(folder).files)
 
 
 def _folder_identity_hint(folder: Path) -> Optional[SeriesIdentityHint]:
@@ -1298,7 +1260,11 @@ def _tvdb_series_result_titles(item: dict) -> List[str]:
     for key in ("name_translated", "nameTranslated"):
         if str(item.get(key) or "").strip():
             values.append(str(item.get(key)))
-    values.extend(str(x) for x in item.get("aliases", []) if str(x).strip())
+    aliases = item.get("aliases") or []
+    for alias in ([aliases] if isinstance(aliases, str) else aliases):
+        name = alias.get("name") if isinstance(alias, dict) else alias
+        if isinstance(name, str) and name.strip():
+            values.append(name)
     values.extend(_translation_named_values(item.get("translations"), "eng"))
     return [v for v in values if v.strip()]
 
@@ -1336,9 +1302,14 @@ def _tvdb_series_identity_score(item: dict, hint: SeriesIdentityHint) -> float:
     return max(0.0, min(1.05, score))
 
 
-def choose_tvdb_series_from_identity(results: List[dict], hint: SeriesIdentityHint) -> Optional[dict]:
+def choose_tvdb_series_from_identity(results: List[dict], hint: SeriesIdentityHint,
+                                     *, files: Iterable[Path] = ()) -> Optional[dict]:
     """Choose a unique provider identity from exact or strongly convergent evidence."""
     wanted = _series_identity_key(hint.title)
+    if not wanted:
+        return None
+    results = [item for item in results if str(item.get("_entity_type") or item.get("type")
+                                              or "series").casefold() == "series"]
     exact: List[dict] = []
     for item in results:
         if not any(_series_identity_key(name) == wanted for name in _tvdb_series_result_titles(item)):
@@ -1354,6 +1325,9 @@ def choose_tvdb_series_from_identity(results: List[dict], hint: SeriesIdentityHi
         # want to explain why a non-exact match was accepted.
         return exact[0]
 
+    if exact:
+        return None  # Equal names need disambiguation even if one has richer metadata.
+    pairs = {pair for path in files for pair in explicit_pairs(path.stem)}
     ranked: List[Tuple[float, dict]] = []
     for item in results:
         score = _tvdb_series_identity_score(item, hint)
@@ -1368,6 +1342,8 @@ def choose_tvdb_series_from_identity(results: List[dict], hint: SeriesIdentityHi
     # exact spelling. The margin prevents fuzzy provider noise from winning.
     if top_score >= 0.84 and (top_score - second >= 0.08 or len(ranked) == 1):
         selected = dict(top)
+        if corroborates_selection(top, pairs):
+            selected["_identity_corroborated_pairs"] = len(pairs)
         selected["_identity_match_score"] = round(top_score, 3)
         selected["_identity_match_mode"] = "combined provider title/alias evidence"
         return selected
@@ -1417,7 +1393,7 @@ def resolve_series_from_folder_path_context(
             results = tvdb_search_series(token, hint.title, limit=50)
         except Exception:
             continue
-        selected = choose_tvdb_series_from_identity(results, hint)
+        selected = choose_tvdb_series_from_identity(results, hint, files=discovery_manifest_for_folder(folder).files)
         if selected is None:
             continue
         name = str(selected.get("name") or selected.get("title") or hint.title)
@@ -1545,33 +1521,25 @@ def title_db_from_tvdb_cache(cache_path: Path, order_key: str = "official") -> T
         selected = orders.get("official", [])
         order_key = "official"
     absolute = orders.get("absolute", [])
-    result = TitleDB(source=f"TheTVDB cache: {cache_path.name} · {order_key}")
-
-    selected_by_id: Dict[int, Tuple[int, int, str]] = {}
-    for item in selected:
-        try:
-            eid = int(_episode_field(item, "id"))
-            season = int(_episode_field(item, "seasonNumber", "season", default=0) or 0)
-            episode = int(_episode_field(item, "number", "episodeNumber", default=0) or 0)
-        except (TypeError, ValueError):
+    result = index_order(selected, absolute, f"TheTVDB cache: {cache_path.name} · {order_key}")
+    result.cache_path = cache_path
+    result.order = order_key
+    names = data.get("season_names") or {}
+    labels = names.get(order_key) if isinstance(names, dict) else None
+    if isinstance(labels, dict):
+        result.season_names.update({int(k): v for k, v in labels.items()
+                                    if str(k).isdecimal() and isinstance(v, str)})
+    for key, rows in orders.items():
+        if key in {order_key, "absolute"} or not isinstance(rows, list):
             continue
-        if season < 0 or episode <= 0:
-            continue
-        title = str(_episode_field(item, "name", default="") or "").strip()
-        selected_by_id[eid] = (season, episode, title)
-        result.by_season_episode[(season, episode)] = title
-
-    for item in absolute if isinstance(absolute, list) else []:
-        try:
-            eid = int(_episode_field(item, "id"))
-            absolute_no = int(_episode_field(item, "number", "episodeNumber", default=0) or 0)
-        except (TypeError, ValueError):
-            continue
-        if absolute_no <= 0:
-            continue
-        selected_row = selected_by_id.get(eid)
-        if selected_row:
-            result.by_absolute[absolute_no] = selected_row
+        alternate = index_order(rows, [], key)
+        if not alternate.identity_conflicts:
+            result.other_orders[key] = tuple(eid for pair, eid in sorted(alternate.episode_ids.items()) if pair[0])
+    # Compare complete absolute sequences by stable ID, never by assuming
+    # their ordinal numbers are season-relative provider coordinates.
+    if result.by_absolute and not result.conflicting_absolutes:
+        absolute_ids = [result.episode_ids[row[:2]] for _, row in sorted(result.by_absolute.items()) if row[0]]
+        result.other_orders["absolute"] = tuple(absolute_ids)
     return result
 
 
@@ -1717,7 +1685,7 @@ def split_subtitle_role_candidates(tracks: List[Track], plan: EpisodePlan, profi
     for track in usable:
         fscore, uscore, evidence = subtitle_role_evidence(track, profile)
         evidence_by_id[track.id] = evidence
-        if fscore >= 70 and fscore >= uscore + 25:
+        if track.forced or (fscore >= 70 and fscore >= uscore + 25):
             forced.append(track)
         elif uscore >= 70 and uscore >= fscore + 25:
             full.append(track)
@@ -1736,6 +1704,9 @@ def split_subtitle_role_candidates(tracks: List[Track], plan: EpisodePlan, profi
             if high_count >= max(40, low_count * 3) and low_count <= int(high_count * 0.40):
                 forced.append(low)
                 full.append(high)
+                for stream, role in ((low, "forced"), (high, "full")):
+                    plan.track_identities[stream.id] = _describe_track(
+                        stream, plan, profile, role, f"event density {low_count}/{high_count}")
                 unknown = [t for t in unknown if t.id not in {low.id, high.id}]
                 plan.info.append(
                     f"Kurina inferred {low.name or 'track '+str(low.id)} as signs/forced and "
@@ -1820,18 +1791,7 @@ def tracks_from_json(data: dict) -> List[Track]:
 
 
 def track_language(track: Track) -> str:
-    for value in [track.language_ietf, track.language]:
-        lang = canonical_language_value(value)
-        if lang:
-            return lang
-    # Conservative name fallback for badly tagged files.
-    name = track.text
-    for alias, lang in LANG_ALIASES.items():
-        if len(alias) > 2 and alias in name:
-            return lang
-    if "日本語" in track.name:
-        return "ja"
-    return ""
+    return semantic.language_claim(track, LANG_ALIASES)[0]
 
 
 def track_bcp47(track: Track) -> str:
@@ -1862,7 +1822,11 @@ def build_episode_identity_inference(
     except Exception:
         aliases = {}
     discovery_manifest = discovery_manifest_for_folder(selected_root, files=files)
+    names = {}
+    if any(collection_folder(path, selected_root) and not explicit_pairs(path.stem) for path in files):
+        names = {s: season_name_for_output(profile, s) for s in {s for s, _ in titles.by_season_episode} if s}
     return _app_build_episode_batch_inference(
+        season_names=names,
         files=files,
         selected_root=selected_root,
         profile=profile,
@@ -1870,6 +1834,47 @@ def build_episode_identity_inference(
         other_series_aliases=aliases,
         discovery_manifest=discovery_manifest,
     )
+
+
+def confirm_episode_mapping(inference, previous=None):
+    decision = inference.translation if inference else None
+    if decision:
+        if decision.state != "pending":
+            return
+        saved = previous.translation if previous else None
+        if decision.matches(saved):
+            accepted = True
+        else:
+            print("\n".join(decision.preview_lines()))
+            accepted = input("Use this provider mapping for this batch? [y/N] ").strip().lower() in {"y", "yes"}
+        decision.state = "confirmed" if accepted else "declined"
+        for path in decision.coordinates:
+            resolution = inference.mapping_for(path).resolution
+            if accepted and resolution.action is ResolutionAction.ASK:
+                resolution.action = ResolutionAction.AUTO
+                resolution.reason = "Release order confirmed for this selection"
+            elif not accepted:
+                resolution.reason = "Translation declined. Review the selected provider order."
+        if accepted:
+            inference.batch_resolution.action = ResolutionAction.AUTO
+        return
+    if not inference or not inference.preview or inference.preview_answered:
+        return
+    inference.preview_answered = True
+    print("EPISODE MAPPING REVIEW")
+    print(inference.batch_resolution.reason)
+    seen = set()
+    for path, ((s, e), (a, b)) in inference.preview.items():
+        if s not in seen:
+            print(f"{path.relative_to(inference.selected_root)} → S{s:02}E{e:02} (absolute alternative S{a:02}E{b:02})")
+            seen.add(s)
+    if input("Confirm suggested collection mapping for this batch? [y/N] ").strip().lower() not in {"y", "yes"}:
+        return
+    for mapping in inference.mappings.values():
+        if mapping.interpretation.value == "collection-local" and mapping.resolution.action is ResolutionAction.ASK:
+            mapping.resolution.action = ResolutionAction.AUTO
+            mapping.resolution.reason = "Collection mapping confirmed by user"
+    inference.batch_resolution.action = ResolutionAction.AUTO
 
 
 def print_episode_identity_inference(inference: Optional[EpisodeBatchInference]) -> None:
@@ -1894,6 +1899,8 @@ def episode_identity_inference_report_lines(inference: Optional[EpisodeBatchInfe
         return []
     lines = ["IDENTITY INFERENCE", "────────────────────────────────────────"]
     lines.extend(inference.summary_lines())
+    if inference.translation:
+        lines.extend(inference.translation.diagnostics())
     if inference.batch_resolution and inference.batch_resolution.hypothesis:
         lines.append("  Supporting evidence:")
         for evidence in inference.batch_resolution.evidence:
@@ -1962,11 +1969,7 @@ def _apply_episode_inference_mapping(
     plan: EpisodePlan,
     episode_inference: Optional[EpisodeBatchInference],
 ) -> bool:
-    """Apply one v0.8 batch inference only when explicit parsing could not.
-
-    The inference engine proposes a baseline and tests it against provider data.
-    It never overrides an explicit SxxEyy/show-token identity.
-    """
+    """Apply the shared episode claim or surface its scoped contradictions."""
     if episode_inference is None:
         return False
     mapping = episode_inference.mapping_for(source)
@@ -2038,6 +2041,30 @@ def identify_episode(source: Path, profile: dict, titles: TitleDB, plan: Episode
     plex_pair = apply_season_alias(source, raw_pair, profile, plan)
     alias_used = raw_pair is not None and plex_pair is not None and raw_pair != plex_pair
 
+    mapping = episode_inference.mapping_for(source) if episode_inference else None
+    translation = episode_inference.translation if episode_inference else None
+    if translation and source in translation.sources and not alias_used:
+        if not translation.confirmed:
+            plan.numbering_issue = f"Numbering translation {translation.state}: {translation.reason}"
+            plan.reviews.append(plan.numbering_issue)
+            return
+        plan.coordinate = translation.coordinates[source]
+        if (titles.order != plan.coordinate.order or
+                titles.episode_ids.get(plan.coordinate.canonical) != plan.coordinate.provider_id):
+            plan.numbering_issue = "Provider episode changed. Reassess the numbering scheme."
+            plan.reviews.append(plan.numbering_issue)
+            return
+        plan.info.append(plan.coordinate.describe())
+    if len(set(explicit_pairs(source.stem))) > 1:
+        plan.reviews.append("Conflicting explicit episode identifiers. Verify the source numbering.")
+        return
+    if mapping and not alias_used and mapping.resolution.action is not ResolutionAction.AUTO:
+        _apply_episode_inference_mapping(source, plan, episode_inference)
+        return
+    if mapping and not alias_used and mapping.identity.season is not None:
+        # Apply the same structural evidence before weaker profile show-token guesses.
+        _apply_episode_inference_mapping(source, plan, episode_inference)
+        plex_pair = (mapping.identity.season, mapping.identity.episode)
     if mode == "absolute" and plex_pair is not None:
         plan.identity.season, plan.identity.episode = plex_pair
         plan.identity.title = titles.by_season_episode.get(plex_pair, "")
@@ -2120,11 +2147,12 @@ def identify_episode(source: Path, profile: dict, titles: TitleDB, plan: Episode
 
     if (
         not alias_used
+        and plan.coordinate is None
         and plan.source_season is not None
         and plan.identity.season is not None
         and plan.source_season != plan.identity.season
     ):
-        if plan.identity.absolute is not None:
+        if plan.identity.absolute is not None and not explicit_pairs(source.stem):
             # Absolute-numbered anime releases often use release/arc "Season"
             # folders that do not match TheTVDB's official season boundaries.
             # The verified absolute -> official mapping is authoritative here.
@@ -2136,7 +2164,13 @@ def identify_episode(source: Path, profile: dict, titles: TitleDB, plan: Episode
                 f"Source folder suggests Season {plan.source_season:02d}, but episode identity maps to Season {plan.identity.season:02d} in the selected episode order"
             )
 
-    if profile.get("titles", {}).get("required", False) and not plan.identity.title:
+    pair = plan.identity.season, plan.identity.episode
+    if pair in titles.provider_issues:
+        plan.metadata_issues.append(
+            f"S{pair[0]:02d}E{pair[1]:02d}: {titles.provider_issues[pair]}. "
+            "Review this episode's metadata or refresh its provider order."
+        )
+    elif profile.get("titles", {}).get("required", False) and not plan.identity.title:
         if plan.identity.absolute is not None:
             plan.metadata_issues.append(f"Absolute episode {plan.identity.absolute} is missing from the title database/cache")
         else:
@@ -2156,7 +2190,7 @@ def _meaningful_season_name(value: object, season_number: int) -> str:
     }
     if folded in generic:
         return ""
-    return clean_filename_title(name)
+    return name
 
 
 def season_name_for_output(profile: dict, season_number: int) -> str:
@@ -2214,7 +2248,7 @@ def _season_number_from_folder_name(name: str) -> Optional[int]:
         return None
 
 
-def season_folder_for_output(output_root: Path, profile: dict, season_number: int) -> str:
+def season_folder_for_output(output_root: Path, profile: dict, season_number: int, *, season_title=None) -> str:
     """Return a stable additive destination folder for one TVDB season.
 
     Once Kurina has created/used a season container, later partial batches reuse
@@ -2224,7 +2258,9 @@ def season_folder_for_output(output_root: Path, profile: dict, season_number: in
     """
     output_cfg = profile["output"]
     show = portable_filename_component(display_series_name(profile), fallback="Series")
-    season_name = portable_filename_component(season_name_for_output(profile, int(season_number)))
+    if season_title is None:
+        season_title = season_name_for_output(profile, int(season_number))
+    season_name = portable_filename_component(season_title)
     if season_name:
         desired = f"Season {int(season_number)} - {season_name}"
     else:
@@ -2265,9 +2301,13 @@ def render_output_path(output_root: Path, profile: dict, identity: EpisodeIdenti
     if identity.season is None or identity.episode is None:
         return None
     show = portable_filename_component(display_series_name(profile), fallback="Series")
-    season_folder = season_folder_for_output(output_root, profile, int(identity.season))
+    season_title = season_name_for_output(profile, identity.season)
+    season_folder = season_folder_for_output(output_root, profile, identity.season, season_title=season_title)
+    if season_folder != f"Season {identity.season} - {portable_filename_component(season_title)}":
+        # A pre-existing generic folder may lack the context a shorter title needs.
+        season_title = ""
     pattern = str(load_user_settings().get("filename_pattern") or DEFAULT_FILENAME_PATTERN)
-    title = clean_filename_title(identity.title) if identity.title else ""
+    title = episode_presentation(season_title, identity.title or "").filename_title
     if not title:
         pattern = pattern.replace(" - {title}", "").replace("{title}", "")
     filename = pattern.format(
@@ -2305,40 +2345,9 @@ def inferred_regional_bcp47(track: Track, lang: str) -> Tuple[str, str]:
     if not text:
         return "", ""
 
-    if lang == "es":
-        # Specific countries first; they are more precise than the broad LATAM
-        # label and already exist in Kurina's configured preference order.
-        if re.search(r"\bmexic(?:o|an|ana|ano)\b", text):
-            return "es-MX", "track name indicates Mexican Spanish"
-        if re.search(r"\bargentin(?:a|ian|o|ian spanish)\b", text):
-            return "es-AR", "track name indicates Argentinian Spanish"
-        if re.search(
-            r"\blatin america\b|\blatin american\b|\blatinoamerica\b|\blatam\b|"
-            r"\bespanol latino\b|\bspanish latino\b|\blatino\b",
-            text,
-        ):
-            return "es-419", "track name indicates Latin American Spanish"
-        if re.search(
-            r"\bspain\b|\bespana\b|\bcastilian\b|\bcastellano\b|"
-            r"\beuropean spanish\b|\bespanol europeo\b",
-            text,
-        ):
-            return "es-ES", "track name indicates European/Castilian Spanish"
-
-    if lang == "pt":
-        if re.search(
-            r"\bbrazil\b|\bbrasil\b|\bbrazilian\b|\bbrasileir[oa]\b|"
-            r"\bportugues do brasil\b|\bportuguese brazil\b",
-            text,
-        ):
-            return "pt-BR", "track name indicates Brazilian Portuguese"
-        if re.search(
-            r"\bportugal\b|\beuropean portuguese\b|\bportugues europeu\b|"
-            r"\bportuguese portugal\b",
-            text,
-        ):
-            return "pt-PT", "track name indicates European Portuguese"
-
+    regions = {r for base, r in semantic.title_regions(text) if base == lang}
+    if len(regions) == 1:
+        return f"{lang}-{next(iter(regions))}", "track name indicates region"
     return "", ""
 
 
@@ -2427,7 +2436,7 @@ def choose_unique_best(candidates: List[Track], score_func, label: str, plan: Ep
     # still applied before candidates reach this function.
     review_candidates = candidates if force_review and len(candidates) > 1 else winners
     if len(review_candidates) != 1:
-        winners = list(review_candidates)
+        winners = [track for _, track in scored]  # ranking never limits a review
         # Track names are often duplicated in enthusiast releases. Include the
         # technical identity already exposed by MKVToolNix so assessment reports
         # do not present two visually identical choices.
@@ -2446,11 +2455,93 @@ def choose_unique_best(candidates: List[Track], score_func, label: str, plan: Ep
     return winners[0]
 
 
+def _describe_track(track, plan, profile, hint="", reason=""):
+    evidence = []
+    if track.type == "audio":
+        family = audio_source_family_key(track)
+    else:
+        family = subtitle_source_family_key(track)
+        forced, full, evidence = subtitle_role_evidence(track, profile)
+        if not hint:
+            if forced >= 70 and forced >= full + 25:
+                hint = "forced"
+            elif full >= 70 and full >= forced + 25:
+                hint = "full"
+    if reason:
+        evidence.append(reason)
+    return semantic.describe(track, LANG_ALIASES, family, plan.source, hint, evidence)
+
+
+def _rank_tracks(candidates, profile, plan, role, label, score, refresh):
+    if not candidates:
+        return None
+    lang = role.split(":")[1]
+    prefs = [canonical_bcp47(tag) for tag in profile.get("regional_preferences", {}).get(lang, [])]
+    identities = [plan.track_identities[t.id] for t in candidates]
+    if not refresh and len(candidates) > 1:
+        saved = (_load_saved_audio_source_preference(profile, role) if role.startswith("audio:")
+                 else _load_role_source_preference(profile, role))
+        index = semantic.remembered_index(saved, identities)
+        if index is not None:
+            for other in candidates:
+                if other != candidates[index]:
+                    plan.excluded_ids.add(other.id)
+                    plan.exclusion_reasons[other.id] = f"remembered user choice of {candidates[index].id}"
+            plan.info.append(f"Remembered semantic choice for {label}")
+            return candidates[index]
+    choice = semantic.regional_choice(identities, prefs)
+    if not refresh and isinstance(choice, Track) and regional_equivalents(identities):
+        for alternate in candidates:
+            if alternate != choice:
+                plan.superseded_by[alternate.id] = choice.id
+                plan.exclusion_reasons[alternate.id] = f"preferred regional equivalent {choice.id} for {role}"
+        plan.info.append(f"Preferred regional variant for {label}: {choice.name or choice.language_ietf}")
+        return choice
+    if len(identities) == 1 and identities[0].role == "sdh":
+        plan.info.append(f"Accessibility subtitle available for {label}. Confirm use as full dialogue.")
+        # An accessibility variant requires confirmation before substitution.
+        return None
+    # A numerical bonus alone cannot authorise omission of a different source.
+    return choose_unique_best(candidates, score, label, plan, force_review=len(candidates) > 1)
+
+
+def _account_tracks(plan, profile):
+    """Only resolved policy exclusions may enter the remux omission list."""
+    selected = {t.id for t in plan.roles.values()}
+    pending = {i for a in plan.ambiguities for i in a["candidate_ids"]}
+    for key, claim in plan.track_identities.items():
+        t = claim.track
+        if key in selected or key in pending:
+            continue
+        config = profile["audio" if t.type == "audio" else "subtitles"]
+        reason = ""
+        if claim.language and not claim.conflict and claim.role != "unknown":
+            if claim.role == "commentary" and config.get("exclude_commentary") is True:
+                reason = "profile excludes commentary"
+            elif key in plan.exclusion_reasons:
+                reason = plan.exclusion_reasons[key]
+        if not reason:
+            evidence = ", ".join(claim.evidence) or "insufficient metadata"
+            msg = (f"Unresolved {t.type} track {key} ({t.codec}, {t.name or 'unnamed'}): "
+                   f"{evidence}. Confirm language and role or explicitly exclude this track.")
+            plan.reviews.append(msg)
+            plan.ambiguities.append(dict(label=f"unresolved {t.type}", candidate_ids=[key],
+                                         message=msg, unresolved=True))
+        else:
+            plan.exclusion_reasons[key] = reason
+            plan.drop_tracks.append(t)
+            plan.info.append(f"Profile excludes {t.type} track {key} ({claim.language}, {claim.role})")
+
+
 def classify_tracks(data: dict, profile: dict, plan: EpisodePlan, *, review_ranked_choices: bool = False) -> None:
     tracks = tracks_from_json(data)
     videos = [t for t in tracks if t.type == "video"]
-    audios = [t for t in tracks if t.type == "audio"]
-    subs = [t for t in tracks if t.type == "subtitles"]
+    plan.source_json = data
+    plan.track_identities = {t.id: _describe_track(t, plan, profile) for t in tracks
+                             if t.type in {"audio", "subtitles"}}
+    usable = [i.track for i in plan.track_identities.values() if i.language and not i.conflict]
+    audios = [t for t in usable if t.type == "audio"]
+    subs = [t for t in usable if t.type == "subtitles"]
 
     if len(videos) != 1:
         plan.reviews.append(f"Expected exactly 1 video track; found {len(videos)}")
@@ -2461,10 +2552,8 @@ def classify_tracks(data: dict, profile: dict, plan: EpisodePlan, *, review_rank
     audio_order = [canonical_language_value(str(x)) for x in audio_cfg.get("order", [])]
     required_audio = {canonical_language_value(str(x)) for x in audio_cfg.get("required", [])}
     preferred_audio = {canonical_language_value(str(x)) for x in audio_cfg.get("preferred", audio_cfg.get("hold_if_missing", []))}
-    optional_audio = {canonical_language_value(str(x)) for x in audio_cfg.get("optional", [])}
     desired_audio = [x for x in audio_order if x]
 
-    selected_audio_ids = set()
     for lang in desired_audio:
         matches = [t for t in audios if track_language(t) == lang]
         if not matches:
@@ -2484,43 +2573,19 @@ def classify_tracks(data: dict, profile: dict, plan: EpisodePlan, *, review_rank
                 plan.info.append(f"Ignoring optional special-purpose {LANG_DISPLAY.get(lang, lang)} audio")
             continue
 
-        chosen = choose_unique_best(
-            normal,
-            lambda t, lang=lang: audio_score(t, lang, profile),
-            f"{LANG_DISPLAY.get(lang, lang)} audio",
-            plan,
-            force_review=review_ranked_choices,
-        )
+        chosen = _rank_tracks(normal, profile, plan, f"audio:{lang}",
+                              f"{LANG_DISPLAY.get(lang, lang)} audio",
+                              lambda t: audio_score(t, lang, profile), review_ranked_choices)
         if chosen:
             plan.roles[f"audio:{lang}"] = chosen
-            selected_audio_ids.add(chosen.id)
-            for t in matches:
-                if t.id != chosen.id:
-                    plan.drop_tracks.append(t)
-                    reason = "alternate/special-purpose"
-                    plan.info.append(f"Dropping {reason} {LANG_DISPLAY.get(lang, lang)} audio: {t.name or f'track {t.id}'}")
-
-    # All audio languages outside the desired list are intentionally removed.
-    for t in audios:
-        if t.id in selected_audio_ids:
-            continue
-        if t not in plan.drop_tracks:
-            lang = track_language(t)
-            if lang not in desired_audio:
-                plan.drop_tracks.append(t)
-                plan.info.append(
-                    f"Dropping unsupported audio: {t.name or f'track {t.id}'} [{t.language_ietf or t.language or 'und'}]"
-                )
 
     sub_cfg = profile["subtitles"]
     full_order = [canonical_language_value(str(x)) for x in sub_cfg.get("full_order", [])]
     forced_order = [canonical_language_value(str(x)) for x in sub_cfg.get("forced_order", [])]
     required_full = {canonical_language_value(str(x)) for x in sub_cfg.get("required_full", [])}
     preferred_full = {canonical_language_value(str(x)) for x in sub_cfg.get("preferred_full", sub_cfg.get("hold_if_missing_full", []))}
-    optional_full = {canonical_language_value(str(x)) for x in sub_cfg.get("optional_full", [])}
     desired_sub_langs = [x for x in dict.fromkeys(full_order + forced_order) if x]
 
-    selected_sub_ids = set()
     for lang in desired_sub_langs:
         lang_subs = [t for t in subs if track_language(t) == lang]
         forced_candidates, full_candidates = split_subtitle_role_candidates(lang_subs, plan, profile, lang)
@@ -2534,57 +2599,24 @@ def classify_tracks(data: dict, profile: dict, plan: EpisodePlan, *, review_rank
             else:
                 role = f"sub_full:{lang}"
                 ranked_full = full_candidates if review_ranked_choices else _apply_saved_subtitle_preference(full_candidates, profile, role, plan)
-                chosen_full = choose_unique_best(
-                    ranked_full,
-                    lambda t, lang=lang: subtitle_score(t, lang, profile, forced=False),
-                    f"full {LANG_DISPLAY.get(lang, lang)} subtitles",
-                    plan,
-                    force_review=review_ranked_choices,
-                )
+                chosen_full = _rank_tracks(ranked_full, profile, plan, role,
+                                           f"full {LANG_DISPLAY.get(lang, lang)} subtitles",
+                                           lambda t: subtitle_score(t, lang, profile, False),
+                                           review_ranked_choices)
                 if chosen_full:
-                    plan.roles[f"sub_full:{lang}"] = chosen_full
-                    selected_sub_ids.add(chosen_full.id)
-                    for t in full_candidates:
-                        if t.id != chosen_full.id:
-                            plan.drop_tracks.append(t)
-                            plan.info.append(
-                                f"Dropping alternate full {LANG_DISPLAY.get(lang, lang)} subtitle: {t.name or f'track {t.id}'}"
-                            )
+                    plan.roles[role] = chosen_full
 
         if lang in forced_order and forced_candidates:
             role = f"sub_forced:{lang}"
             ranked_forced = forced_candidates if review_ranked_choices else _apply_saved_subtitle_preference(forced_candidates, profile, role, plan)
-            chosen_forced = choose_unique_best(
-                ranked_forced,
-                lambda t, lang=lang: subtitle_score(t, lang, profile, forced=True),
-                f"forced/signs {LANG_DISPLAY.get(lang, lang)} subtitles",
-                plan,
-                force_review=review_ranked_choices,
-            )
+            chosen_forced = _rank_tracks(ranked_forced, profile, plan, role,
+                                         f"forced/signs {LANG_DISPLAY.get(lang, lang)} subtitles",
+                                         lambda t: subtitle_score(t, lang, profile, True),
+                                         review_ranked_choices)
             if chosen_forced:
-                plan.roles[f"sub_forced:{lang}"] = chosen_forced
-                selected_sub_ids.add(chosen_forced.id)
-                for t in forced_candidates:
-                    if t.id != chosen_forced.id:
-                        plan.drop_tracks.append(t)
-                        plan.info.append(
-                            f"Dropping alternate forced {LANG_DISPLAY.get(lang, lang)} subtitle: {t.name or f'track {t.id}'}"
-                        )
+                plan.roles[role] = chosen_forced
 
-    for t in subs:
-        if t.id in selected_sub_ids:
-            continue
-        if t not in plan.drop_tracks:
-            lang = track_language(t)
-            plan.drop_tracks.append(t)
-            if lang not in desired_sub_langs:
-                plan.info.append(
-                    f"Dropping unsupported subtitle: {t.name or f'track {t.id}'} [{t.language_ietf or t.language or 'und'}]"
-                )
-            elif t.commentary:
-                plan.info.append(f"Dropping commentary subtitle: {t.name or f'track {t.id}'}")
-
-    plan.drop_tracks = dedupe_tracks(plan.drop_tracks)
+    _account_tracks(plan, profile)
 
 
 def role_order(plan: EpisodePlan, profile: dict) -> List[str]:
@@ -3041,6 +3073,14 @@ def record_processing(manifest: dict, plan: EpisodePlan, output_path: Path, acti
     node = manifest.setdefault("episodes", {}).setdefault(key, {"canonical": None, "history": []})
     node.setdefault("history", [])
     new_record = make_processing_record(plan, output_path, action, retained=True)
+    plan.processed_output = output_path
+    new_record["observation_id"] = plan.observation_id
+    if plan.coordinate:
+        new_record["numbering"] = vars(plan.coordinate)
+    new_record["track_dispositions"] = plan.track_dispositions
+    new_record["authorisations"] = [vars(d) for d in plan.decisions]
+    new_record["track_decisions"] = dict(plan.exclusion_reasons)
+    new_record["retained_tracks"] = {role: t.id for role, t in plan.roles.items()}
     if action in {"created", "replaced"}:
         old = node.get("canonical")
         if isinstance(old, dict):
@@ -3571,7 +3611,8 @@ def fetch_tvdb_order(token: str, series_id: int, season_type: str, language: str
                 eid = int(episode.get("id"))
             except (TypeError, ValueError):
                 eid = None
-            key = eid if eid is not None else json.dumps(episode, sort_keys=True, default=str)
+            key = ((eid, str(episode.get("seasonNumber")), str(episode.get("number")))
+                   if eid is not None else json.dumps(episode, sort_keys=True, default=str))
             if key in seen_ids:
                 continue
             seen_ids.add(key)
@@ -3762,7 +3803,8 @@ def fetch_tvdb_episode_presentation_title(token: str, episode_id: int, language:
     return ""
 
 
-def enforce_latin_episode_presentation_titles(token: str, orders: Dict[str, List[dict]], language: str = "eng") -> None:
+def enforce_latin_episode_presentation_titles(token: str, orders: Dict[str, List[dict]], language: str = "eng",
+                                               *, warnings: Optional[List[str]] = None) -> None:
     """Resolve original-script TVDB episode names to English/Latin presentation titles."""
     rows_by_id: Dict[int, List[dict]] = {}
     official_rows = orders.get("official", []) if isinstance(orders.get("official", []), list) else []
@@ -3777,6 +3819,8 @@ def enforce_latin_episode_presentation_titles(token: str, orders: Dict[str, List
                 eid = int(_episode_field(row, "id"))
             except (TypeError, ValueError):
                 continue
+            if warnings is not None:
+                row.setdefault("_kurina_provider_name", row.get("name"))
             rows_by_id.setdefault(eid, []).append(row)
 
     unresolved: List[Tuple[int, str]] = []
@@ -3810,11 +3854,15 @@ def enforce_latin_episode_presentation_titles(token: str, orders: Dict[str, List
         if not title:
             original = str(_episode_field(ordered_rows[0], "name", default="") or "").strip() if ordered_rows else ""
             unresolved.append((eid, original))
+            if warnings is not None:
+                warnings.append(f"TVDB {eid}: presentation title unavailable")
+                for row in rows:
+                    row["name"] = ""
             continue
         for row in rows:
             row["name"] = title
 
-    if unresolved:
+    if unresolved and warnings is None:
         examples = ", ".join(f"TVDB {eid}: {title or '(untitled)'}" for eid, title in unresolved[:5])
         more = f" (+{len(unresolved)-5} more)" if len(unresolved) > 5 else ""
         raise RuntimeError(
@@ -3830,7 +3878,7 @@ def _order_rows_need_latin_refresh(rows: Any) -> bool:
         if not isinstance(row, dict):
             continue
         title = str(_episode_field(row, "name", default="") or "").strip()
-        if title and not _is_latin_presentation_text(title):
+        if not title or not _is_latin_presentation_text(title):
             return True
     return False
 
@@ -3890,7 +3938,7 @@ def update_profile_metadata(script_dir: Path, profile: dict, token: str) -> Path
             orders[season_type] = rows
             suffix = " (named-order fallback)" if used_named_fallback else ""
             print(f" {len(rows)} episodes{suffix}")
-        elif season_type == "official":
+        elif season_type == "official" and resolved_episode_order(profile) == "official":
             print(" FAILED")
             if direct_error:
                 raise direct_error
@@ -3900,8 +3948,15 @@ def update_profile_metadata(script_dir: Path, profile: dict, token: str) -> Path
         else:
             print(" unavailable")
 
+    if not orders or ("official" not in orders and resolved_episode_order(profile) not in orders):
+        raise RuntimeError("TheTVDB returned neither selected nor official episode data")
+
     # Presentation boundary: English first; Latin/romaji is acceptable.
-    enforce_latin_episode_presentation_titles(token, orders, language)
+    title_warnings: List[str] = []
+    enforce_latin_episode_presentation_titles(token, orders, language, warnings=title_warnings)
+    if title_warnings:
+        print(f"WARNING: {len(title_warnings)} provider episode title(s) unavailable. "
+              "Only affected selected episodes need naming review.")
 
     # Alternate/flexible season endpoints may return original-language titles.
     # Use the translated normal order as the canonical English title source while
@@ -3982,6 +4037,7 @@ def update_profile_metadata(script_dir: Path, profile: dict, token: str) -> Path
         },
         "season_types": season_types_meta,
         "season_names": season_names,
+        "presentation_warnings": title_warnings,
         "orders": orders,
     }
     cache_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -4318,8 +4374,7 @@ def create_generated_profile(script_dir: Path, search_result: dict, library_name
     aliases: List[str] = [name]
     if library_name.strip():
         aliases.append(library_name.strip())
-    aliases.extend(str(x) for x in search_result.get("aliases", []) if str(x).strip())
-    aliases.extend(_translation_named_values(search_result.get("translations"), "eng"))
+    aliases.extend(_tvdb_series_result_titles(search_result))
     dedup_aliases: List[str] = []
     seen_aliases = set()
     for alias in aliases:
@@ -4435,7 +4490,7 @@ def resolve_series_from_filename_evidence(script_dir: Path, folder: Path, *, req
         return None, hint
 
     results = tvdb_search_series(token, hint.title, limit=50)
-    selected = choose_tvdb_series_from_identity(results, hint)
+    selected = choose_tvdb_series_from_identity(results, hint, files=discovery_manifest_for_folder(folder).files)
     if selected is not None:
         name = str(selected.get("name") or selected.get("title") or hint.title)
         year = _tvdb_series_result_year(selected) or hint.year
@@ -4563,35 +4618,19 @@ def ensure_profile_cache(script_dir: Path, profile: dict, token: Optional[str] =
             cached = json.loads(path.read_text(encoding="utf-8"))
             rows = cached.get("orders", {}).get(wanted_order, [])
             official_rows = cached.get("orders", {}).get("official", [])
-            stale_script_titles = _order_rows_need_latin_refresh(rows) or _order_rows_need_latin_refresh(official_rows)
-            if isinstance(rows, list) and rows and not stale_script_titles:
+            # A usable order establishes identity even with incomplete titles.
+            # Legacy caches are filtered by index_order when building plans.
+            if _order_rows_need_latin_refresh(rows):
+                print("WARNING: Some cached titles require episode-specific naming review.")
+            if isinstance(rows, list) and rows:
                 return True
-            if not require_selected_order and isinstance(official_rows, list) and official_rows and not stale_script_titles:
+            if not require_selected_order and isinstance(official_rows, list) and official_rows:
                 if policy != "auto":
                     print(orange(
                         f"\n◐ Selected {episode_order_label(profile, policy, cached)} metadata is unavailable. "
                         "Assessment will use TheTVDB's normal/Aired representation for this run."
                     ))
                 return True
-            if stale_script_titles:
-                print(orange(
-                    "\n◐ Cached episode titles contain non-Latin script. "
-                    "Kurina will refresh English/romaji presentation metadata before continuing."
-                ))
-                try:
-                    token = token or get_tvdb_token()
-                    updated_path = update_profile_metadata(script_dir, profile, token)
-                    updated = json.loads(updated_path.read_text(encoding="utf-8"))
-                    refreshed_rows = updated.get("orders", {}).get(wanted_order, [])
-                    refreshed_official = updated.get("orders", {}).get("official", [])
-                    if isinstance(refreshed_rows, list) and refreshed_rows and not _order_rows_need_latin_refresh(refreshed_rows):
-                        return True
-                    if not require_selected_order and isinstance(refreshed_official, list) and refreshed_official and not _order_rows_need_latin_refresh(refreshed_official):
-                        return True
-                    return False
-                except Exception as exc:
-                    print(f"ERROR refreshing Latin presentation titles: {exc}")
-                    return False
             print(f"\nThe cached TheTVDB metadata for {profile['profile_name']} does not contain the selected {episode_order_label(profile, policy, cached)}.")
         except Exception:
             cached = {}
@@ -5590,24 +5629,28 @@ def write_movie_assessment_html(path: Path, profile: dict, plan: EpisodePlan) ->
 </main></body></html>'''
     path.write_text(page, encoding="utf-8")
 
-def movie_collection_workflow(script_dir: Path, folder: Path, remux: bool) -> int:
+def movie_collection_workflow(script_dir: Path, folder: Path, remux: bool) -> RunOutcome:
     mkvmerge = find_mkvmerge()
     if not mkvmerge:
         print("ERROR: MKVToolNix is required.")
-        return 0
-    files = [p for p in discover_media_files(folder) if not path_is_inside(p, kurina_output_base())]
+        return RunOutcome("failed")
+    inventory = discovery_manifest_for_folder(folder).files
+    files = [p for p in inventory if not path_is_inside(p, kurina_output_base())]
     files = [p for p in files if not any(normalise_text(part) in DEFAULT_IGNORED_MEDIA_FOLDERS for part in p.relative_to(folder).parts[:-1])]
     if not files:
         print("No supported movie media files were found.")
-        return 0
+        return RunOutcome("review_required")
     print("\nMedia identity resolved as Movie / feature media.")
     print(f"Movie candidates: {len(files)}")
     try:
         token = get_tvdb_token()
     except Exception as exc:
         print(f"ERROR signing in to TheTVDB: {exc}")
-        return 0
-    successes = 0
+        return RunOutcome("failed")
+    selection = Selection(inventory)
+    for path in set(inventory) - set(files):
+        selection.exclude(path, "Managed output or recognised extras directory")
+    movie_plans, movie_results, movie_profiles = [], {}, {}
     assessed = 0
     failed = 0
     for index, source in enumerate(files, 1):
@@ -5625,12 +5668,12 @@ def movie_collection_workflow(script_dir: Path, folder: Path, remux: bool) -> in
                 print(green("  ✓ The entered TVDB ID is a Series. Kurina will reroute the selected folder to the series workflow."))
                 profile = create_generated_profile(script_dir, chosen, library_name=folder.name)
                 if not profile:
-                    return 0
+                    return RunOutcome("review_required")
                 try:
                     update_profile_metadata(script_dir, profile, token)
                 except Exception as exc:
                     print(f"ERROR caching TheTVDB series metadata: {exc}")
-                    return 0
+                    return RunOutcome("failed")
                 return media_workflow(script_dir, folder) if remux else assess_existing_library(script_dir, folder)
 
             print("  Loading movie metadata…")
@@ -5645,9 +5688,13 @@ def movie_collection_workflow(script_dir: Path, folder: Path, remux: bool) -> in
             data = identify_mkv(mkvmerge, source)
             plan = EpisodePlan(source=source, source_json=data, output=output)
             plan.identity.title = display_series_name(profile)
+            selection.bind(plan).movie = True
+            movie_plans.append(plan)
+            movie_profiles[plan.observation_id] = profile
             classify_tracks(data, profile, plan)
             if plan.ambiguities:
                 resolve_batch_ambiguities([plan], profile)
+            _check_planned_tracks(selection, [plan], profile)
 
             report_dir = reports_dir() / safe_report_series_name(profile) / "Assessments"
             report_dir.mkdir(parents=True, exist_ok=True)
@@ -5678,18 +5725,28 @@ def movie_collection_workflow(script_dir: Path, folder: Path, remux: bool) -> in
                 print("  " + message)
 
             assert_plan_destination_is_managed(plan, kurina_output_base(), conflict)
-            if process_plan(mkvmerge, plan, profile, log, output_root=kurina_output_base(), conflict_action=conflict):
-                successes += 1
+            ok = process_plan(mkvmerge, plan, profile, log, output_root=kurina_output_base(), conflict_action=conflict)
+            movie_results[str(source)] = (ok, "Movie remux validation")
         except Exception as exc:
             failed += 1
             print(red(f"  ⚠ Movie assessment failed for {source.name}: {exc}"))
             print("  No source was modified; Kurina will continue with the next movie.")
             continue
     if remux:
-        print(green(f"\n✓ Movie workflow complete: {successes}/{len(files)} validated output(s)."))
+        def verify_movie(plan):
+            return _output_verifier(mkvmerge, movie_profiles[plan.observation_id], selection)(plan)
+        report = reports_dir() / f"Movie integrity {datetime.now():%Y-%m-%d_%H-%M-%S}.txt"
+        summary = write_batch_integrity_report(report, movie_plans, selection=selection, verify=verify_movie,
+                                     process_results=movie_results, verification_clean=not failed)
+        print(f"Movie integrity report: {report}")
+        return summary.outcome
     else:
         print(f"\nMovie assessment complete: {assessed}/{len(files)} report(s) created" + (f" · {failed} failure(s)" if failed else ""))
-    return 0
+    if failed:
+        return RunOutcome("failed")
+    if assessed != len(files) or any(p.reviews for p in movie_plans):
+        return RunOutcome("review_required")
+    return RunOutcome("success_with_limitations" if any(p.incomplete for p in movie_plans) else "success")
 
 # ---------- reports / UI ----------
 
@@ -5937,7 +5994,7 @@ def expected_episode_catalog(script_dir: Path, profile: dict) -> Tuple[Dict[Tupl
             continue
         if season <= 0 or episode <= 0:
             continue
-        title = str(_episode_field(item, "name", default="") or "").strip()
+        title = presentation_title(item.get("name"))
         aired_raw = _episode_field(item, "aired", "firstAired", "airDate", "date", default="")
         aired = str(aired_raw or "").strip()
         try:
@@ -6330,12 +6387,12 @@ def write_assessment_html(*, path: Path, profile: dict, library_root: Path, scop
     path.write_text(page, encoding="utf-8")
 
 
-def assess_existing_library(script_dir: Path, library_root: Optional[Path] = None, scope_choice: Optional[str] = None, post_actions: bool = True) -> int:
+def assess_existing_library(script_dir: Path, library_root: Optional[Path] = None, scope_choice: Optional[str] = None, post_actions: bool = True, expected_plans=()) -> RunOutcome:
     """Read-only health assessment for existing local or mounted network libraries."""
     mkvmerge = find_mkvmerge()
     if not mkvmerge:
         print("\nERROR: mkvmerge was not found. MKVToolNix must be installed in /Applications.")
-        return 0
+        return RunOutcome("failed")
 
     if library_root is None:
         library_root = choose_folder(
@@ -6344,10 +6401,10 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         )
         if library_root is None:
             print("Cancelled. Nothing was changed.")
-            return 0
+            return RunOutcome("cancelled")
     resolved_kind = resolve_media_kind_for_folder(script_dir, library_root)
     if resolved_kind is None:
-        return 0
+        return RunOutcome("cancelled")
     if resolved_kind is MediaKind.MOVIE:
         return movie_collection_workflow(script_dir, library_root, remux=False)
 
@@ -6359,17 +6416,17 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         print("  0 — Stop and review the source / metadata")
         if input("Choose [0]: ").strip() == "1":
             return movie_collection_workflow(script_dir, library_root, remux=False)
-        return 0
+        return RunOutcome("review_required")
     profile = apply_media_policy(profile)
     if media_kind(profile) == "series" and not require_valid_series_profile(profile):
-        return 0
+        return RunOutcome("review_required")
     try:
         titles = load_titles(script_dir, profile)
         catalog_expected, catalog_future, cache_desc = expected_episode_catalog(script_dir, profile)
         scope_type, scope_season = choose_assessment_scope(library_root, scope_choice)
         if scope_type is None:
             print("Cancelled. Nothing was changed.")
-            return 0
+            return RunOutcome("cancelled")
         if scope_type == "season" and scope_season is not None:
             expected = {pair: meta for pair, meta in catalog_expected.items() if pair[0] == scope_season}
             future = {pair: meta for pair, meta in catalog_future.items() if pair[0] == scope_season}
@@ -6381,7 +6438,7 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         scope_key = resolved_scope_choice
     except Exception as exc:
         print(f"\nERROR loading assessment metadata: {exc}")
-        return 0
+        return RunOutcome("failed")
 
     network = network_mount_for_path(library_root)
     series_name = display_series_name(profile)
@@ -6402,15 +6459,21 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         print(f"Provider currently marks {len(future)} episode(s) future/unreleased; local identified files will be reconciled before completeness is calculated.")
 
     files, ignored_extra_files, ignored_extra_dirs = _assessment_scan_paths(library_root, profile)
+    selection = _selection_for_folder(library_root, files, ignored_extra_files)
     if not files and not ignored_extra_files:
+        print(selection.coverage())
         print("\nNo supported media files were found beneath the selected library folder.")
-        return 0
+        return RunOutcome("review_required")
     print(f"Episode-candidate media files: {len(files)}")
     if ignored_extra_files:
         print(f"Recognised extras ignored: {len(ignored_extra_files)} media file(s) in {len(ignored_extra_dirs)} folder(s)")
     print("Assessing library health...\n")
 
+    expected_outputs = {p.processed_output or p.output: p for p in expected_plans}
     episode_inference = build_episode_identity_inference(script_dir, library_root, files, profile, titles)
+    if not expected_plans:
+        confirm_episode_mapping(episode_inference)
+    selection.inference = episode_inference
     print_episode_identity_inference(episode_inference)
 
     target_root = resolve_output_root(library_root, profile)
@@ -6438,8 +6501,24 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
             plan = build_plan(
                 path, data, profile, titles, target_root,
                 episode_inference=episode_inference,
+                review_ranked_choices=path in expected_outputs and any(
+                    d.choice == "keep" for d in expected_outputs[path].decisions),
             )
+            if path in expected_outputs:
+                original = expected_outputs[path]
+                if original.coordinate:
+                    coordinate = original.coordinate
+                    if (titles.order != coordinate.order or
+                            titles.episode_ids.get((plan.identity.season, plan.identity.episode)) != coordinate.provider_id):
+                        plan.reviews.append("Provider order or episode identity changed after translation")
+                        original.numbering_issue = plan.reviews[-1]
+                reconcile_output_decisions(original, plan, profile)
+                for ambiguity in plan.ambiguities:
+                    message = f"{path.name}: {ambiguity['message']}"
+                    if message not in original.policy_issues:
+                        original.policy_issues.append(message)
             row["plan"] = plan
+            row["observation_id"] = selection.bind(plan).key
         except Exception as exc:
             row["issues"].append(f"Could not inspect media: {exc}")
             rows.append(row)
@@ -6572,6 +6651,8 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         if pair not in expected:
             extra_review.append(row)
 
+    selection = _assessment_selection(episode_rows, extra_review, selection)
+    print(selection.coverage())
     previous = load_assessment_state(script_dir, profile, library_root, scope_key)
     previous_status = previous.get("episode_status", {}) if isinstance(previous.get("episode_status", {}), dict) else {}
     # v0.4.2.3 changes reporting vocabulary, not the underlying media state.
@@ -6647,6 +6728,7 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         "",
         "QUALITY CONTROL",
         "────────────────────────────────────────",
+        selection.coverage(),
         f"Episodes assessed: {found_count}",
         f"✓ PASS: {len(qc_pass)}",
         f"◐ NEEDS WORK: {len(qc_needs_work)}",
@@ -6755,6 +6837,7 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         *episode_identity_inference_report_lines(episode_inference),
         "QUALITY CONTROL",
         "────────────────────────────────────────",
+        selection.coverage(),
         f"Episodes assessed: {found_count}",
         f"✓ PASS: {len(qc_pass)}",
         f"◐ NEEDS WORK: {len(qc_needs_work)}",
@@ -6823,6 +6906,11 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         "metadata": cache_desc,
         "report_html": str(html_report),
         "technical_reports": {"health": str(report), "needs_attention": str(wanted)},
+        "selection": [{"id": item.key, "source": str(item.source), "excluded": item.exclusion,
+                       "issue": item.issue, "resolved": item.resolved,
+                       "numbering": vars(item.plan.coordinate) if item.plan and item.plan.coordinate else None,
+                       "tracks": item.plan.track_dispositions if item.plan else {}}
+                      for item in selection.items.values()],
         "counts": {
             "expected_released": (len(expected) if scope_type != "batch" else None),
             "completeness_evaluated": scope_type != "batch",
@@ -6889,12 +6977,22 @@ def assess_existing_library(script_dir: Path, library_root: Optional[Path] = Non
         )
     except Exception:
         pass
+    if norm_review or norm_needed or content_critical or qc_critical or extra_review:
+        status = "review_required"
+    elif missing_pairs:
+        status = "partial"
+    else:
+        status = "success_with_limitations" if content_incomplete else "success"
+    selection.outcome = RunOutcome(status, report=str(report))
+    with report.open("a", encoding="utf-8") as handle:
+        handle.write(f"\nAssessment verdict: {selection.outcome.verdict}\n")
+    print(f"Assessment verdict: {selection.outcome.verdict}")
     if not post_actions:
-        return 0
+        return selection.outcome
     return assessment_post_actions(
         script_dir=script_dir, profile=profile, library_root=library_root, network=network,
         episode_rows=episode_rows, missing_pairs=missing_pairs, extra_review=extra_review,
-        report=html_report, mkvmerge=mkvmerge, scope_choice=resolved_scope_choice, titles=titles,
+        report=html_report, mkvmerge=mkvmerge, scope_choice=resolved_scope_choice, titles=titles, selection=selection,
     )
 
 
@@ -7050,6 +7148,11 @@ def _apply_variant_policies_to_subtitle_candidates(
         lineage_candidates = [t for t in result if subtitle_source_variant_lineage_key(t) == lineage]
         if not lineage_candidates:
             continue
+        shapes = {(_claim(plan, t).region, _claim(plan, t).role) for t in lineage_candidates}
+        if len(shapes) > 1:
+            if policy.get("strict"):
+                plan.reviews.append(f"Conflicting variants for strict {role} policy. Review series preferences.")
+            continue
         preferred_matches = [t for t in lineage_candidates if subtitle_source_family_key(t) == preferred]
         if preferred_matches:
             # Preserve unrelated source lineages while collapsing this lineage to
@@ -7107,10 +7210,12 @@ def _apply_saved_subtitle_preference(candidates: List[Track], profile: dict, rol
     # strict user choice must be able to reject a known-bad fallback instead of
     # being bypassed merely because Kurina sees no same-file ambiguity.
     candidates = _apply_variant_policies_to_subtitle_candidates(candidates, profile, role, plan)
-    if not candidates:
+    if not candidates or plan.track_identities:
         return candidates
     saved = _load_role_source_preference(profile, role)
-    if not saved or len(candidates) < 2:
+    if (not saved or len(candidates) < 2 or saved.get("signature")
+            or len({semantic.language_claim(t, LANG_ALIASES)[:2] for t in candidates}) > 1
+            or any(t.forced or t.hearing_impaired for t in candidates)):
         return candidates
     wanted = str(saved.get("family_key") or "")
     matches = [t for t in candidates if subtitle_source_family_key(t) == wanted]
@@ -7137,8 +7242,8 @@ def _apply_subtitle_family_to_pending_ambiguities(plans: List[EpisodePlan], role
 
 
 def _ambiguity_candidates(plan: EpisodePlan, ambiguity: dict) -> List[Track]:
-    ids = {int(x) for x in ambiguity.get("candidate_ids", [])}
-    return [t for t in tracks_from_json(plan.source_json or {}) if t.id in ids]
+    tracks = {t.id: t for t in tracks_from_json(plan.source_json or {})}
+    return [tracks[i] for i in ambiguity.get("candidate_ids", []) if i in tracks]
 
 
 def _subtitle_role_label(role: str) -> str:
@@ -7159,6 +7264,8 @@ def _subtitle_tracks_for_role_review(plan: EpisodePlan, role: str) -> List[Track
     visibility over source variants that occur in different episodes.
     """
     tracks: List[Track] = []
+    if any(d.role == role for d in plan.decisions):
+        return []
     chosen = plan.roles.get(role)
     if isinstance(chosen, Track):
         tracks.append(chosen)
@@ -7322,6 +7429,9 @@ def review_subtitle_source_variants(plans: List[EpisodePlan], profile: dict) -> 
 
     completed = True
     for role in roles:
+        if len({(_claim(p, t).region, _claim(p, t).role)
+                for p in plans for t in _subtitle_tracks_for_role_review(p, role)}) > 1:
+            continue
         for group in subtitle_variant_lineage_stats(plans, role, profile):
             variants = group["variants"]
             lineage = str(group["lineage_key"] or "source")
@@ -7378,16 +7488,25 @@ def review_subtitle_source_variants(plans: List[EpisodePlan], profile: dict) -> 
     return completed
 
 
+def _claim(plan, track):
+    return plan.track_identities.get(track.id) or _describe_track(track, plan, {})
+
+
 def ambiguity_signature(plan: EpisodePlan, ambiguity: dict) -> tuple:
     candidates = _ambiguity_candidates(plan, ambiguity)
-    detail = tuple((t.type, track_language(t), normalise_text(t.name), t.channels, t.default, t.forced) for t in candidates)
-    return (str(ambiguity.get("label") or ""), detail)
+    claims = [_claim(plan, t) for t in candidates]
+    keys = [i.scope_signature for i in claims]
+    if ambiguity.get("unresolved") or len(set(keys)) != len(keys):
+        keys = [i.signature for i in claims]
+    return ambiguity["label"], tuple(sorted(keys))
 
 
 def apply_ambiguity_choice(plan: EpisodePlan, ambiguity: dict, choice_index: Optional[int], keep_both: bool) -> bool:
     role = ambiguity_role(str(ambiguity.get("label") or ""))
     candidates = _ambiguity_candidates(plan, ambiguity)
     if not role or not candidates:
+        return False
+    if not keep_both and (choice_index is None or not 0 <= choice_index < len(candidates)):
         return False
     # Clear any earlier role/alternate from this ambiguity family.
     for key in list(plan.roles):
@@ -7397,19 +7516,19 @@ def apply_ambiguity_choice(plan: EpisodePlan, ambiguity: dict, choice_index: Opt
     plan.drop_tracks = [t for t in plan.drop_tracks if t.id not in candidate_ids]
 
     if keep_both:
-        selected = sorted(candidates, key=lambda t: t.id)
+        selected = candidates
         plan.roles[role] = selected[0]
         for idx, track in enumerate(selected[1:], start=1):
             plan.roles[f"{role}#alt{idx}"] = track
         plan.info.append(f"User resolved ambiguity by explicitly keeping all {len(selected)} candidates for {ambiguity['label']}")
     else:
-        if choice_index is None or choice_index < 0 or choice_index >= len(candidates):
-            return False
         chosen = candidates[choice_index]
         plan.roles[role] = chosen
         for track in candidates:
             if track.id != chosen.id:
                 plan.drop_tracks.append(track)
+                plan.excluded_ids.add(track.id)
+                plan.exclusion_reasons[track.id] = f"user selected track {chosen.id}"
         plan.info.append(f"User resolved ambiguity: {ambiguity['label']} → {chosen.name or f'track {chosen.id}'}")
 
     message = str(ambiguity.get("message") or "")
@@ -7676,7 +7795,8 @@ def _print_candidate(track: Track, idx: int, plan: Optional[EpisodePlan] = None)
     print(f"      {idx} — Track {track.id}: {track.name or '(unnamed)'}")
     print(f"          Language: {lang}")
     technical, extras = _candidate_technical_parts(plan, track)
-    print("          Audio: " + (" · ".join(technical) if technical else "technical metadata unavailable"))
+    label = "Subtitle" if track.type == "subtitles" else "Audio"
+    print(f"          {label}: " + (" · ".join(technical) if technical else "technical metadata unavailable"))
     uid = _track_uid(track)
     if uid:
         print(f"          Track UID: {uid}")
@@ -7877,6 +7997,9 @@ def apply_audio_source_family_preference(plans: List[EpisodePlan], role: str, fa
     lang = role.split(":", 1)[1] if ":" in role else ""
     for plan in plans:
         normal = _normal_audio_tracks_for_role(plan, role)
+        if any(_claim(plan, t).conflict for t in normal) or len({_claim(plan, t).region for t in normal}) > 1:
+            unresolved += 1
+            continue
         matches = [t for t in normal if audio_source_family_key(t) == family_key]
         if len(matches) != 1:
             if plan.source_json is not None:
@@ -7888,7 +8011,7 @@ def apply_audio_source_family_preference(plans: List[EpisodePlan], role: str, fa
         # and enforce the newly chosen batch preference consistently.
         all_lang_audio = [
             t for t in tracks_from_json(plan.source_json or {})
-            if t.type == "audio" and track_language(t) == lang
+            if t.type == "audio" and track_language(t) == lang and not _claim(plan, t).conflict
         ]
         plan.drop_tracks = [t for t in plan.drop_tracks if t.id == chosen.id or t.id not in {x.id for x in all_lang_audio}]
         plan.drop_tracks = [t for t in plan.drop_tracks if t.id != chosen.id]
@@ -7943,6 +8066,13 @@ def resolve_audio_consistency_ambiguities(plans: List[EpisodePlan], profile: dic
         occurrences = _role_ambiguities(plans, role)
         if not occurrences:
             continue
+        # Legacy family menus lack stream-level signatures. Classified plans
+        # use the complete semantic menu, including unnamed and partial tracks.
+        if any(p.track_identities for p in plans) or any(
+            not audio_source_family_key(t) or _claim(p, t).region or _claim(p, t).conflict
+            for p, ambiguity in occurrences for t in _ambiguity_candidates(p, ambiguity)
+        ):
+            continue
         total, families = audio_source_family_stats(plans, role)
         complete = [row for row in families if row.get("complete")]
         partial = [row for row in families if not row.get("complete")]
@@ -7953,7 +8083,7 @@ def resolve_audio_consistency_ambiguities(plans: List[EpisodePlan], profile: dic
         label = f"{LANG_DISPLAY.get(lang, lang)} audio"
 
         saved = _load_saved_audio_source_preference(profile, role) if reuse_saved_preferences else None
-        if saved:
+        if saved and not saved.get("signature"):
             wanted_key = str(saved.get("family_key") or "")
             matched = next((row for row in families if str(row.get("key")) == wanted_key), None)
             if matched and matched.get("complete"):
@@ -8053,110 +8183,280 @@ def resolve_audio_consistency_ambiguities(plans: List[EpisodePlan], profile: dic
             print(orange(f"◐ {unresolved} episode(s) did not contain one unique match for that source family and remain reviewable."))
     return deliberately_unresolved
 
+def _remember_semantic_choice(profile, role, identities, index):
+    sid = _series_id_from_profile(profile)
+    if not sid or not semantic.reusable(identities):
+        return
+    if input("Remember for this series with this exact candidate set? [y/N] ").strip().lower() not in {"y", "yes"}:
+        return
+    selected = identities[index]
+    key = _audio_source_preference_key(role) if role.startswith("audio:") else f"track_source_family:{role}"
+    try:
+        from kurina.storage import default_database
+        default_database().set_user_decision(sid, key, {
+            "signature": semantic.candidate_key(identities), "chosen": list(selected.signature),
+            "label": selected.track.name or selected.region, "family_key": selected.family,
+        })
+    except Exception as exc:
+        print(f"Could not save this decision. The current selection still applies ({exc}).")
+
+
+def _exclude_candidates(plan, ambiguity, candidates, scope="episode"):
+    plan.excluded_ids.update(t.id for t in candidates)
+    plan.exclusion_reasons.update({t.id: f"explicit user exclusion ({scope})" for t in candidates})
+    plan.drop_tracks = dedupe_tracks([*plan.drop_tracks, *candidates])
+    plan.info.append(f"User explicitly excluded {ambiguity['label']}")
+    if ambiguity["message"] in plan.reviews:
+        plan.reviews.remove(ambiguity["message"])
+    plan.ambiguities.remove(ambiguity)
+
+
+def _can_exclude(plan, role, tracks, profile):
+    if tracks[0].type == "audio" and not any(k.startswith("audio:") for k in plan.roles):
+        return False
+    if not role:
+        return True
+    kind, lang = role.split(":")
+    required = profile.get("audio", {}).get("required", []) if kind == "audio" else (
+        profile.get("subtitles", {}).get("required_full", []) if kind == "sub_full" else [])
+    return lang not in {canonical_language_value(x) for x in required}
+
+
+def _vacant_roles(plan, track, profile):
+    claim = plan.track_identities[track.id]
+    slots = []
+    if track.type == "audio":
+        if claim.role == "dialogue":
+            slots = [("audio", lang) for lang in profile["audio"].get("order", [])]
+    elif claim.role != "commentary":
+        for kind, key in (("sub_full", "full_order"), ("sub_forced", "forced_order")):
+            if claim.role != "unknown" and (kind == "sub_forced") != (claim.role in {"forced", "songs/signs"}):
+                continue
+            slots.extend((kind, lang) for lang in profile["subtitles"].get(key, []))
+    roles = [f"{kind}:{canonical_language_value(lang)}" for kind, lang in slots]
+    roles = [r for r in roles if r not in plan.roles and not r.endswith(":")
+             and not any(ambiguity_role(a["label"]) == r for a in plan.ambiguities)]
+    return roles
+
+
+def _replay_decisions(previous, plan, profile):
+    for question in list(plan.ambiguities):
+        tracks = _ambiguity_candidates(plan, question)
+        keys = [_claim(plan, t).signature for t in tracks]
+        for grant in previous.decisions:
+            if not grant.compatible(plan, profile) or grant.candidates != tuple(sorted(keys)):
+                continue
+            if question.get("unresolved"):
+                if len(keys) != 1 or sum(i.signature == keys[0] for i in plan.track_identities.values()) != 1:
+                    continue
+            elif ambiguity_role(question["label"]) != grant.role:
+                continue
+            if grant.choice == "exclude":
+                if not _can_exclude(plan, grant.role or None, tracks, profile):
+                    continue
+                _exclude_candidates(plan, question, tracks, grant.scope)
+            elif grant.choice == "confirm":
+                if grant.role not in _vacant_roles(plan, tracks[0], profile):
+                    continue
+                _confirm_track(plan, question, tracks[0], grant.role)
+            else:
+                if grant.choice == "select" and keys.count(grant.selected) != 1:
+                    continue
+                index = keys.index(grant.selected) if grant.choice == "select" else None
+                if not apply_ambiguity_choice(plan, question, index, grant.choice == "keep"):
+                    continue
+            plan.decisions.append(grant)
+            break
+    for grant in previous.decisions:
+        if grant in plan.decisions or _role_ambiguities([plan], grant.role):
+            continue
+        if grant.choice in {"keep", "select"}:
+            issue = f"Authorised {grant.role} competition disappeared. Reassess the changed source."
+            plan.reviews.append(issue)
+            plan.policy_issues.append(issue)
+
+
+def reconcile_output_decisions(original, output, profile):
+    """Match the canonical projection, since remux replaces stream names and language tags."""
+    for grant in original.decisions:
+        if grant.choice != "keep":
+            continue
+        role = grant.role
+        roles = [k for k in original.roles if k == role or k.startswith(role + "#alt")]
+        questions = _role_ambiguities([output], role)
+        candidates = _ambiguity_candidates(output, questions[0][1]) if len(questions) == 1 else []
+        expected = []
+        for key in roles:
+            t = original.roles[key]
+            language, name, default, forced = target_metadata(key, profile)
+            expected.append((t.type, canonical_language_value(language), name, default, forced,
+                             t.codec, t.channels, t.commentary, t.hearing_impaired, t.visual_impaired))
+        actual = [(t.type, track_language(t), unicodedata.normalize("NFC", t.name), t.default, t.forced, t.codec, t.channels,
+                   t.commentary, t.hearing_impaired, t.visual_impaired) for t in candidates]
+        if (grant.compatible(original, profile)
+                and grant.candidates == tuple(sorted(_claim(original, original.roles[k]).signature for k in roles))
+                and grant.episode == (output.identity.season, output.identity.episode)
+                and output.source == (original.processed_output or original.output)
+                and len(expected) == len(grant.candidates) and Counter(expected) == Counter(actual)
+                and not any(_claim(output, t).conflict for t in candidates)):
+            question = questions[0][1]
+            # Restore semantic role order even if local stream IDs were renumbered.
+            question["candidate_ids"] = [candidates[actual.index(key)].id for key in expected]
+            apply_ambiguity_choice(output, question, None, True)
+        else:
+            issue = f"Authorised {role} candidate set did not reconcile with {output.source.name}"
+            output.reviews.append(issue)
+            original.policy_issues.append(issue)
+
+
+def _decision_scope():
+    choices = {"e": "episode", "s": "season", "c": "cohort", "b": "batch"}
+    while True:
+        answer = input("Scope [E]pisode / [S]eason / [C]ohort / [B]atch with matching tracks: ").strip().lower()
+        if answer in choices:
+            return choices[answer]
+        print("Invalid scope. Enter E, S, C or B.")
+
+
+def _review_unknown(plan, ambiguity, track, profile, occurrences):
+    """Require confirmation and recheck slot availability on every matching file."""
+    print(ambiguity["message"])
+    roles = _vacant_roles(plan, track, profile)
+    for n, role in enumerate(roles, 1):
+        print(f"  {n} — Confirm and retain as {role}")
+    exclude = _can_exclude(plan, None, [track], profile)
+    if exclude:
+        print("  X — Explicitly exclude this track")
+    claim = _claim(plan, track)
+    matches = [(p, a) for p, a in occurrences if p is not plan
+               and sum(i.signature == claim.signature for i in p.track_identities.values()) == 1]
+    print(f"  Matching track shape in {len(matches)+1} file(s).")
+    answer = input("Choose a role, or 0 to leave unresolved: ").strip().lower()
+    if answer == "x" and exclude:
+        role = None
+    elif answer in {str(n) for n in range(1, len(roles)+1)}:
+        role = roles[int(answer)-1]
+    else:
+        return False
+    unique = sum(i.signature == claim.signature for i in plan.track_identities.values()) == 1
+    scope = _decision_scope() if matches and unique and not claim.conflict else "episode"
+    first = plan
+    for plan, ambiguity in [(first, ambiguity), *matches]:
+        if not semantic.in_scope(first, plan, scope):
+            continue
+        track = _ambiguity_candidates(plan, ambiguity)[0]
+        if role is None:
+            if not _can_exclude(plan, None, [track], profile):
+                continue
+            _exclude_candidates(plan, ambiguity, [track], scope)
+        elif role not in _vacant_roles(plan, track, profile):
+            continue
+        else:
+            _confirm_track(plan, ambiguity, track, role)
+        plan.decisions.append(Decision.capture(plan, profile, scope, role or "", [_claim(plan, track)],
+                                               "confirm" if role else "exclude"))
+        if first is not plan:
+            occurrences.remove((plan, ambiguity))
+    return True
+
+
+def _confirm_track(plan, ambiguity, track, role):
+    plan.roles[role] = track
+    plan.ambiguities.remove(ambiguity)
+    plan.reviews.remove(ambiguity["message"])
+    plan.info.append(f"User confirmed track {track.id} as {role}")
+    kind, lang = role.split(":")
+    label = LANG_DISPLAY.get(lang, lang)
+    missing = f"{label} audio" if kind == "audio" else f"full {label} subtitle"
+    if kind != "sub_forced":
+        for messages, prefix in ((plan.reviews, "Missing required "), (plan.incomplete, "Missing ")):
+            if prefix + missing in messages:
+                messages.remove(prefix + missing)
+
+
 def resolve_batch_ambiguities(plans: List[EpisodePlan], profile: dict, *, reuse_saved_preferences: bool = True) -> bool:
-    """Resolve track-selection ties before any remux starts.
-
-    Returns True when no structured ambiguity remains. Other REVIEW reasons may
-    still block processing and are deliberately handled by the caller.
-    """
-    # Audio ambiguity benefits from wider batch context: source families that
-    # recur across an entire release are stronger evidence than exact per-file
-    # candidate signatures. Resolve those first, then keep the original exact
-    # signature workflow as the conservative fallback for anything left.
-    deliberately_unresolved_audio = resolve_audio_consistency_ambiguities(
-        plans, profile, reuse_saved_preferences=reuse_saved_preferences
-    )
-
-    groups: Dict[tuple, List[Tuple[EpisodePlan, dict]]] = {}
+    """Resolve only matching semantic sets. Never propagate local stream numbers."""
+    legacy = resolve_audio_consistency_ambiguities(plans, profile, reuse_saved_preferences=reuse_saved_preferences)
+    groups = {}
     for plan in plans:
         for ambiguity in list(plan.ambiguities):
-            role = ambiguity_role(str(ambiguity.get("label") or ""))
-            if role in deliberately_unresolved_audio:
+            if ambiguity_role(ambiguity["label"]) in legacy:
                 continue
             groups.setdefault(ambiguity_signature(plan, ambiguity), []).append((plan, ambiguity))
-    if not groups:
-        return True
 
-    print("\n" + "=" * 74)
-    print(" PRE-FLIGHT — RESOLVE TRACK AMBIGUITIES")
-    print("=" * 74)
-    print("Kurina will resolve these decisions before starting the batch. Nothing has been remuxed yet.")
-
-    for group_no, (_sig, occurrences) in enumerate(groups.items(), start=1):
-        # A prior source-family decision may already have resolved this group.
-        occurrences = [(p, a) for p, a in occurrences if a in p.ambiguities]
-        if not occurrences:
-            continue
-        first_plan, first_amb = occurrences[0]
-        candidates = _ambiguity_candidates(first_plan, first_amb)
-        print(f"\nAmbiguity {group_no}/{len(groups)} — {first_amb['label']}")
-        print(f"Found in {len(occurrences)} matching episode(s). Example: {episode_label(first_plan)}")
-        print(f"Example source: {first_plan.source.name}")
-        visible_names = [normalise_text(t.name) for t in candidates]
-        if len(visible_names) != len(set(visible_names)):
-            print(orange(
-                "◐ Some candidate track names are identical. Kurina is showing deeper technical/metadata evidence below; "
-                "do not choose by track number alone."
-            ))
-        for idx, track in enumerate(candidates, start=1):
-            _print_candidate(track, idx, first_plan)
-        print(f"      {len(candidates)+1} — Keep all candidates")
-        print("      0 — Leave unresolved / cancel batch")
-        raw = input("\nWhich would you like Kurina to keep? ").strip()
-        try:
-            number = int(raw)
-        except ValueError:
-            number = 0
-        if number == 0 or number > len(candidates) + 1:
-            print("Left unresolved. The batch will remain blocked until every ambiguity is resolved.")
-            continue
-        keep_both = number == len(candidates) + 1
-        choice_index = None if keep_both else number - 1
-
-        apply_all = True
-        if len(occurrences) > 1:
-            answer = input(f"Apply this choice to all {len(occurrences)} files with the same track pattern? [Y/n]: ").strip().lower()
-            apply_all = answer in {"", "y", "yes"}
-
-        if apply_all:
-            for plan, ambiguity in list(occurrences):
-                apply_ambiguity_choice(plan, ambiguity, choice_index, keep_both)
-            role = ambiguity_role(str(first_amb.get("label") or ""))
-            if role and role.startswith("sub_") and not keep_both and choice_index is not None:
-                chosen_track = candidates[choice_index]
-                _save_role_source_preference(profile, role, chosen_track)
-                family_key = subtitle_source_family_key(chosen_track)
-                propagated = _apply_subtitle_family_to_pending_ambiguities(plans, role, family_key)
-                print(green(
-                    f"✓ Remembered {chosen_track.name or 'selected track'} as the {display_series_name(profile)} "
-                    f"{first_amb['label']} source" + (f" and applied it to {propagated} additional episode(s)." if propagated else ".")
-                ))
-        else:
-            # First occurrence uses the decision already made; remaining files are
-            # asked independently so a batch can still become fully safe.
-            apply_ambiguity_choice(first_plan, first_amb, choice_index, keep_both)
-            for plan, ambiguity in occurrences[1:]:
-                candidates_i = _ambiguity_candidates(plan, ambiguity)
-                print(f"\n{episode_label(plan)} — {ambiguity['label']}")
-                for idx, track in enumerate(candidates_i, start=1):
-                    _print_candidate(track, idx)
-                print(f"      {len(candidates_i)+1} — Keep all candidates")
-                print("      0 — Leave unresolved")
-                raw_i = input("Choose: ").strip()
-                try:
-                    num_i = int(raw_i)
-                except ValueError:
-                    num_i = 0
-                if num_i == 0 or num_i > len(candidates_i)+1:
+    for signature, occurrences in groups.items():
+        while occurrences:
+            first, question = occurrences.pop(0)
+            tracks = _ambiguity_candidates(first, question)
+            if not tracks:
+                continue
+            role = ambiguity_role(question["label"])
+            print(f"\nPRE-FLIGHT — {question['label']} · {first.source.name}")
+            if question.get("unresolved"):
+                _print_candidate(tracks[0], 1, first)
+                if not _review_unknown(first, question, tracks[0], profile, occurrences):
+                    return False
+                continue
+            if not role:
+                continue
+            claims = [_claim(first, t) for t in tracks]
+            for n, claim in enumerate(claims, 1):
+                _print_candidate(claim.track, n, first)
+                coverage = sum(any(i.scope_signature == claim.scope_signature
+                                   for i in p.track_identities.values()) for p in plans)
+                note = "partial coverage, matching files only" if coverage < len(plans) else "available throughout"
+                prefs = profile.get("regional_preferences", {}).get(claim.language, [])
+                rank = regional_score(claim.track, claim.language, profile) if claim.region and prefs else None
+                print(f"          Eligible · regional score {rank if rank is not None else 'unranked'}")
+                if claim.family:
+                    print(f"          Source family · {claim.family}")
+                print(f"          Evidence · {', '.join(claim.evidence) or 'no metadata'}")
+                print(f"          {claim.language} · {claim.region or 'unknown region'} · {claim.role} · "
+                      f"region confidence {claim.region_confidence.value} · {coverage}/{len(plans)} {note}")
+            print(f"  {len(tracks)+1} — Keep all candidates")
+            allow_exclude = _can_exclude(first, role, tracks, profile)
+            if allow_exclude:
+                print("  X — Explicitly exclude these candidates")
+            raw = input("Choose a track, or 0 to leave unresolved: ").strip().lower()
+            exclude = raw == "x" and allow_exclude
+            if not exclude and raw not in {str(n) for n in range(1, len(tracks)+2)}:
+                return False
+            index = None if exclude else int(raw)-1
+            keep = index == len(tracks)
+            scope = "episode"
+            if occurrences and (keep or exclude or len(set(signature[1])) == len(tracks)):
+                scope = _decision_scope()
+            for plan, ambiguity in [(first, question), *occurrences.copy()]:
+                if not semantic.in_scope(first, plan, scope):
                     continue
-                apply_ambiguity_choice(plan, ambiguity, None if num_i == len(candidates_i)+1 else num_i-1, num_i == len(candidates_i)+1)
-
-    remaining = sum(len(p.ambiguities) for p in plans)
-    if remaining:
-        print(orange(f"\n◐ {remaining} ambiguity decision(s) remain unresolved."))
-        return False
-    print(green("\n✓ All track-selection ambiguities are resolved for this batch."))
-    return True
+                local = _ambiguity_candidates(plan, ambiguity)
+                if exclude:
+                    if not _can_exclude(plan, role, local, profile):
+                        continue
+                    _exclude_candidates(plan, ambiguity, local, scope)
+                else:
+                    local_index = index
+                    if not keep and plan is not first:
+                        local_keys = [_claim(plan, t).scope_signature for t in local]
+                        if len(set(local_keys)) == len(local_keys):
+                            local_index = local_keys.index(claims[index].scope_signature)
+                        else:
+                            local_index = next(i for i, t in enumerate(local)
+                                               if _claim(plan, t).signature == claims[index].signature)
+                    apply_ambiguity_choice(plan, ambiguity, local_index, keep)
+                    for track in local:
+                        if track.id in plan.excluded_ids:
+                            plan.exclusion_reasons[track.id] += f" ({scope})"
+                local_claims = [_claim(plan, t) for t in local]
+                plan.decisions.append(Decision.capture(
+                    plan, profile, scope, role, local_claims,
+                    "exclude" if exclude else "keep" if keep else "select",
+                    () if exclude or keep else local_claims[local_index].signature))
+                if plan is not first:
+                    occurrences.remove((plan, ambiguity))
+            if not keep and not exclude and (scope == "batch" or len(plans) == 1):
+                _remember_semantic_choice(profile, role, claims, index)
+    return not any(p.ambiguities for p in plans)
 
 
 def merge_legacy_manifests(manifest: dict, input_root: Path) -> int:
@@ -8664,6 +8964,77 @@ def _structured_blocker_groups(plans: Iterable[EpisodePlan]) -> List[dict]:
     return sorted(groups.values(), key=lambda item: (-len(item["plans"]), item["flag"].code))
 
 
+def _selection_for_folder(root, files, ignored):
+    manifest = discovery_manifest_for_folder(root)
+    selection = Selection([*manifest.files, *files, *ignored], root=root)
+    for path in ignored:
+        selection.exclude(path, "Recognised extras folder excluded by assessment policy")
+    for path in set(manifest.files) - set(files) - set(ignored):
+        if VERSIONS_DIRNAME in path.relative_to(root).parts or (not path_is_inside(root, kurina_output_base()) and path_is_inside(path, kurina_output_base())):
+            selection.exclude(path, "Managed output/archive outside source scan")
+        else:
+            selection.by_source[path].issue = "Original observation missing from profile scan"
+    return selection
+
+
+def _assessment_selection(rows, extras=(), selection=None):
+    """Include non-actionable and unidentified observations before Fix filtering."""
+    entries = [(f, row.get("quality_control") == "PASS") for row in rows for f in row.get("files", [])]
+    entries.extend((f, False) for f in extras)
+    paths = [(Path(f["path"]) if f.get("path") else f["plan"].source, f, passed)
+             for f, passed in entries if f.get("path") or f.get("plan")]
+    extra_ids = {id(f) for f in extras}
+    if selection is None:
+        selection = Selection(path for path, _, _ in paths)
+    for path, row, passed in paths:
+        plan = row.get("plan")
+        item = selection.bind(plan) if plan else selection.by_source[path]
+        item.compliant = passed
+        if not plan or id(row) in extra_ids:
+            item.issue = "; ".join(row.get("issues", [])) or "Outside assessed episode scope"
+    return selection
+
+
+def _check_planned_tracks(selection, plans, profile):
+    for plan in plans:
+        item = selection.bind(plan)
+        if plan.status == "REVIEW":
+            continue
+        _, problem = track_account(item)
+        if problem:
+            plan.reviews.append(problem)
+        elif set(role_order(plan, profile)) != set(plan.roles):
+            plan.reviews.append("Selected role missing from output order. Review the profile.")
+
+
+def _output_verifier(mkvmerge, profile, selection):
+    """Recheck the installed file, including streams retained through the role map."""
+    def verify(plan):
+        item = selection.items[plan.observation_id]
+        destination = item.destination
+        if not destination or not destination.is_file() or ".partial." in destination.name.lower():
+            return False, f"Missing or unfinished output {destination}"
+        try:
+            roles = role_order(plan, profile)
+            if set(roles) != set(plan.roles) or len(roles) != len(plan.roles):
+                return False, "Selected role is absent from output order or repeated"
+            ok, problems = validate_output(mkvmerge, plan, profile, destination)
+            if not ok:
+                return False, "; ".join(problems)
+            actual = tracks_from_json(identify_mkv(mkvmerge, destination))
+            if len(actual) != len(roles):
+                return False, "Output stream count changed during verification"
+            for role, track in zip(roles, actual):
+                source = plan.roles[role]
+                if source.type in {"audio", "subtitles"} and (
+                        source.codec != track.codec or source.channels != track.channels):
+                    return False, f"Codec or channel mismatch for {role}"
+            return True, f"Verified {destination}"
+        except Exception as exc:
+            return False, f"Could not validate {destination}: {exc}"
+    return verify
+
+
 def write_batch_integrity_report(
     path: Path,
     plans: Iterable[EpisodePlan],
@@ -8672,7 +9043,8 @@ def write_batch_integrity_report(
     batch_blocked: bool = False,
     verification_clean: Optional[bool] = None,
     integrity_blockers: Optional[List[str]] = None,
-) -> None:
+    selection=None, verify=None, cancelled=False,
+):
     """Persist one terminal disposition for every episode plan in an operation.
 
     `process_results` is keyed by the exact source path string and contains
@@ -8690,46 +9062,23 @@ def write_batch_integrity_report(
         "",
     ]
 
-    counts = {state.value: 0 for state in EpisodeTerminalState}
-    rows: List[Tuple[EpisodeTerminalState, EpisodePlan, str]] = []
-    for plan in plan_list:
-        source_key = str(plan.source)
-        if plan.status == "REVIEW":
-            state = EpisodeTerminalState.BLOCKED
-            reason = _plan_terminal_reason(plan)
-        elif plan.status in {"PROCESSED", "DONE"}:
-            state = EpisodeTerminalState.ALREADY_COMPLIANT
-            reason = _plan_terminal_reason(plan) or "already present/compliant"
-        elif batch_blocked:
-            state = EpisodeTerminalState.BLOCKED
-            reason = "Batch withheld because another selected episode requires review"
-        elif source_key in process_results:
-            ok, result_reason = process_results[source_key]
-            state = EpisodeTerminalState.SUCCESS if ok else EpisodeTerminalState.FAILED
-            reason = result_reason or ("validated managed output created" if ok else "processing failed")
-        else:
-            state = EpisodeTerminalState.FAILED
-            reason = "Operation ended before this accepted episode reached a terminal processing result"
-        counts[state.value] += 1
-        rows.append((state, plan, reason))
-
-    if batch_blocked:
-        verdict = "BLOCKED"
-    elif verification_clean is False or integrity_blockers or counts[EpisodeTerminalState.FAILED.value]:
-        verdict = "NEEDS ATTENTION"
-    else:
-        verdict = "SUCCESS"
-
-    lines.extend([
-        f"Batch verdict: {verdict}",
-        f"Selected plan entries: {len(plan_list)}",
-        f"SUCCESS: {counts[EpisodeTerminalState.SUCCESS.value]}",
-        f"ALREADY COMPLIANT: {counts[EpisodeTerminalState.ALREADY_COMPLIANT.value]}",
-        f"BLOCKED: {counts[EpisodeTerminalState.BLOCKED.value]}",
-        f"FAILED: {counts[EpisodeTerminalState.FAILED.value]}",
-        f"EXPLICITLY EXCLUDED: {counts[EpisodeTerminalState.EXPLICITLY_EXCLUDED.value]}",
-        "",
-    ])
+    if selection is None:
+        selection = Selection(p.source for p in plan_list)
+    policy_blockers = ()
+    if isinstance(verification_clean, RunOutcome):
+        if verification_clean.status == "failed":
+            integrity_blockers.extend(verification_clean.reasons or ("Output verification failed",))
+        elif verification_clean.status == "review_required":
+            policy_blockers = verification_clean.reasons or ("Output policy requires review",)
+    if verification_clean is False and not integrity_blockers:
+        integrity_blockers.append("Managed output validation failed. See processing diagnostics.")
+    summary = reconcile(selection, plan_list, process_results, verify, blocked=batch_blocked,
+                        failed=bool(integrity_blockers), cancelled=cancelled,
+                        blockers=integrity_blockers, report=path, policy_blockers=policy_blockers)
+    print("\n".join(summary.lines))
+    lines.extend(summary.lines)
+    lines.extend([f"Batch verdict: {'BLOCKED' if batch_blocked else summary.verdict}",
+                  f"Selected plan entries: {len(plan_list)}", "", *summary.details, ""])
     structured_groups = _structured_blocker_groups(plan_list)
     if structured_groups:
         lines.append("ROOT CAUSES")
@@ -8748,17 +9097,9 @@ def write_batch_integrity_report(
             lines.append(f"  ⚠ {item}")
         lines.append("")
 
-    for state, plan, reason in rows:
-        lines.append(f"[{state.value}] {episode_label(plan)}")
-        lines.append(f"  Source: {plan.source}")
-        if plan.output is not None:
-            lines.append(f"  Expected output: {plan.output}")
-        if reason:
-            lines.append(f"  Reason: {reason}")
-        lines.append("")
-
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    return summary
 
 
 def print_batch_blocked(plans: Iterable[EpisodePlan], *, context: str = "batch") -> None:
@@ -8797,6 +9138,7 @@ def _closed_loop_assessment_blockers(
     profile: dict,
     output_root: Path,
     verification_started: str,
+    *, policy_reviews=None,
 ) -> Tuple[List[str], int]:
     """Turn the final read-only assessment into a success gate.
 
@@ -8836,7 +9178,8 @@ def _closed_loop_assessment_blockers(
         except (TypeError, ValueError):
             count = 0
         if count:
-            blockers.append(f"Final assessment reports {count} {label}")
+            target = policy_reviews if key == "normalisation_review" and policy_reviews is not None else blockers
+            target.append(f"Final assessment reports {count} {label}")
     try:
         known_limitations = int(counts.get("content_incomplete", 0) or 0)
     except (TypeError, ValueError):
@@ -8851,7 +9194,7 @@ def closed_loop_remux_verification(
     titles: TitleDB,
     manifest: dict,
     expected_plans: Optional[Iterable[EpisodePlan]] = None,
-) -> bool:
+) -> RunOutcome:
     """Assess → repair deterministic naming → reassess → gate operation success.
 
     When expected_plans is supplied, success additionally requires every episode
@@ -8859,10 +9202,12 @@ def closed_loop_remux_verification(
     This closes the historical gap where assessing only files that happened to
     be produced could overlook a silently missing selected episode.
     """
+    if expected_plans is not None:
+        expected_plans = list(expected_plans)
     verification_started = datetime.now().isoformat(timespec="seconds")
     print("\nVERIFYING KURINA OUTPUT")
     print("Kurina is assessing the managed remux result before it can be declared successful.")
-    assess_existing_library(script_dir, library_root=output_root, scope_choice="batch", post_actions=False)
+    assess_existing_library(script_dir, library_root=output_root, scope_choice="batch", post_actions=False, expected_plans=expected_plans or ())
 
     repairs, blockers = managed_output_naming_audit(script_dir, output_root, profile, titles, manifest)
     if repairs:
@@ -8870,8 +9215,14 @@ def closed_loop_remux_verification(
         fixed, failures = repair_managed_output_naming(output_root, profile, manifest, repairs)
         blockers.extend(failures)
         if fixed:
+            for repair in repairs:
+                old, new = Path(repair["source"]), Path(repair["destination"])
+                if not old.exists() and new.is_file():
+                    for plan in expected_plans or ():
+                        if (plan.processed_output or plan.output) == old:
+                            plan.processed_output = new
             print(f"\nREASSESSING KURINA OUTPUT AFTER NAMING REPAIR ({fixed} repaired)")
-            assess_existing_library(script_dir, library_root=output_root, scope_choice="batch", post_actions=False)
+            assess_existing_library(script_dir, library_root=output_root, scope_choice="batch", post_actions=False, expected_plans=expected_plans or ())
 
     remaining_repairs, remaining_blockers = managed_output_naming_audit(
         script_dir, output_root, profile, titles, manifest
@@ -8883,8 +9234,9 @@ def closed_loop_remux_verification(
             for row in remaining_repairs
         )
 
+    policy_reviews = []
     assessment_blockers, known_limitations = _closed_loop_assessment_blockers(
-        script_dir, profile, output_root, verification_started
+        script_dir, profile, output_root, verification_started, policy_reviews=policy_reviews
     )
     blockers.extend(assessment_blockers)
     if expected_plans is not None:
@@ -8910,10 +9262,13 @@ def closed_loop_remux_verification(
             print(red(f"  ⚠ {item}"))
         if len(unique_blockers) > 20:
             print(red(f"  ...and {len(unique_blockers) - 20} more"))
-        return False
+        return RunOutcome("failed", reasons=tuple(unique_blockers))
 
+    if policy_reviews or any(p.policy_issues for p in expected_plans or ()):
+        print("Managed files validated. Track policy requires review.")
+        return RunOutcome("review_required", reasons=tuple(policy_reviews))
     print(green("\n✓ FINAL ASSESSMENT: managed output naming is canonical and no orphan/PARTIAL MKV remains."))
-    return True
+    return RunOutcome("success_with_limitations" if known_limitations else "success")
 
 
 def _episode_row_is_naming_only(row: dict) -> bool:
@@ -8924,6 +9279,9 @@ def _episode_row_is_naming_only(row: dict) -> bool:
     if row.get("selection_issues") or row.get("critical_issues") or row.get("missing_preferred"):
         return False
     details = [str(x) for x in row.get("normalisation", [])]
+    # A translated release must go through managed output, never in-place rename.
+    if any(getattr(f.get("plan"), "coordinate", None) for f in row.get("files", [])):
+        return False
     return bool(details) and all(msg.startswith("Filename should be ") for msg in details)
 
 
@@ -8949,8 +9307,9 @@ def _copy_naming_only_to_output(row: dict, profile: dict) -> Tuple[bool, str]:
         return False, f"Copy failed: {exc}"
 
 
-def _fix_assessment_naming_rows(rows: List[dict], profile: dict, network: Optional[Tuple[str, str]]) -> int:
+def _fix_assessment_naming_rows(rows: List[dict], profile: dict, network: Optional[Tuple[str, str]], *, selection=None, mkvmerge=None) -> int:
     success = 0
+    results, plans = {}, []
     for row in rows:
         files = row.get("files", [])
         if len(files) != 1:
@@ -8966,10 +9325,64 @@ def _fix_assessment_naming_rows(rows: List[dict], profile: dict, network: Option
             ok, message = safe_rename_file(source, source.with_name(canonical))
         print((green("✓ ") if ok else red("⚠ ")) + message)
         success += int(ok)
+        plan = files[0].get("plan")
+        if selection and plan:
+            plans.append(plan)
+            results[str(plan.source)] = ok, message
+            if ok:
+                plan.processed_output = (render_output_path(resolve_output_root(source.parent, profile), profile,
+                                                            plan.identity) if network else source.with_name(canonical))
+                selection.bind(plan).compliant = True
+    if selection:
+        write_batch_integrity_report(processing_reports_dir(profile) / "Naming Fix Integrity.txt", plans,
+                                     selection=selection, process_results=results,
+                                     verify=_output_verifier(mkvmerge, profile, selection))
     return success
 
 
-def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: List[dict], mkvmerge: str, titles: TitleDB) -> int:
+def _refresh_order(script_dir, selection, profile, titles, *, handoff):
+    """Recheck the original scope. Never recalculate offsets from just the work queue."""
+    prior = selection.inference
+    if not prior or not prior.translation:
+        return titles
+    if not prior.translation.confirmed:
+        raise ValueError("Confirm the source numbering in a new assessment before processing.")
+    files, _, _ = _assessment_scan_paths(prior.selected_root, profile)
+    if set(files) != {m.path for m in prior.mappings.values()}:
+        raise ValueError("Selected episode files changed. Reassess the complete source folder.")
+    current = load_titles(script_dir, profile) if titles.cache_path else titles
+    batch = build_episode_identity_inference(script_dir, prior.selected_root, files, profile, current)
+    if not batch.translation or not batch.translation.coordinates:
+        raise ValueError("Provider evidence changed. Reassess the release numbering.")
+    if not handoff and not batch.translation.matches(prior.translation):
+        raise ValueError("Numbering evidence changed after planning. Reassess before writing.")
+    confirm_episode_mapping(batch, previous=prior)
+    selection.inference = batch
+    if not batch.translation.confirmed:
+        raise ValueError("The updated provider mapping was not authorised. Reassess before writing.")
+    return current
+
+
+def _order_gate(script_dir, selection, profile, titles, plans, report, *, handoff=False):
+    try:
+        current = _refresh_order(script_dir, selection, profile, titles, handoff=handoff)
+        decision = selection.inference.translation if selection.inference else None
+        if not handoff and decision:
+            for plan in plans:
+                expected = decision.coordinates.get(plan.source)
+                if plan.coordinate != expected or (expected and (
+                        not plan.identity or (plan.identity.season, plan.identity.episode) != expected.canonical)):
+                    raise ValueError("Plan no longer matches the confirmed episode order. Reassess before writing.")
+        return current
+    except (OSError, ValueError, RuntimeError) as exc:
+        for plan in plans:
+            plan.numbering_issue = str(exc)
+            plan.reviews.append(str(exc))
+        write_batch_integrity_report(report, plans, selection=selection, batch_blocked=True)
+        return None
+
+
+def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: List[dict], mkvmerge: str, titles: TitleDB, *, selection=None) -> int:
     """Prepare assessment fixes as one integrity-checked batch.
 
     v0.7.2 invariant: a selected episode may be blocked, but it may never vanish
@@ -8977,6 +9390,8 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
     ambiguity resolution, the whole preparation batch is withheld and every
     episode receives an explicit terminal disposition report.
     """
+    selection = selection or _assessment_selection(episode_rows)
+    verify = _output_verifier(mkvmerge, profile, selection)
     plans: List[EpisodePlan] = []
     for row in episode_rows:
         if row.get("presence") != "PRESENT" or row.get("quality_control") == "PASS" or _episode_row_is_naming_only(row):
@@ -8988,9 +9403,17 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
         if isinstance(plan, EpisodePlan):
             plans.append(plan)
     if not plans:
+        write_batch_integrity_report(processing_reports_dir(profile) / "Assessment Fix Integrity.txt",
+                                     [], selection=selection, verify=verify)
         print("No track/content normalisation fixes can be prepared automatically from this assessment.")
         return 0
 
+    previous = selection.inference
+    if previous and previous.translation:
+        titles = _order_gate(script_dir, selection, profile, titles, plans,
+                             processing_reports_dir(profile) / "Assessment Fix Integrity.txt", handoff=True)
+        if titles is None:
+            return 0
     # Reconstruct the same batch-scoped identity context before any baseline
     # rebuild. Numeric-only identities must survive Assessment → Fix just as
     # they do the main Remux workflow.
@@ -8999,30 +9422,58 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
         common_root = Path(os.path.commonpath([str(p.parent) for p in source_paths]))
     except (ValueError, OSError):
         common_root = source_paths[0].parent
-    episode_inference = build_episode_identity_inference(script_dir, common_root, source_paths, profile, titles)
+    episode_inference = selection.inference or build_episode_identity_inference(script_dir, common_root, source_paths, profile, titles)
 
     manual_refresh = _track_decision_refresh_requested(profile)
     source_origin_refresh = batch_includes_series_origin(plans)
-    baseline_choice_review = manual_refresh or source_origin_refresh
+    changed_order = (previous and previous.translation and
+                     not episode_inference.translation.matches(previous.translation))
+    baseline_choice_review = manual_refresh or source_origin_refresh or bool(changed_order)
     variant_review_complete = True
+    # Fresh evidence is required at the Assessment → Fix boundary. Never
+    # substitute a stale track number if the source has changed since review.
+    for plan in plans:
+        if any(not grant.compatible(plan, profile) for grant in plan.decisions):
+            baseline_choice_review = True
+        if plan.source_json is None or not plan.source.is_file():
+            continue
+        try:
+            current = identify_mkv(mkvmerge, plan.source)
+        except Exception as exc:
+            plan.reviews.append(f"Cannot recheck assessed tracks: {exc}")
+            plan.source_json = None
+            continue
+        if current != plan.source_json:
+            plan.source_json = current
+            baseline_choice_review = True
     if baseline_choice_review:
         output_root_for_review = resolve_output_root(plans[0].source.parent, profile)
         plans = rebuild_plans_for_baseline_choice_review(
             plans, profile, titles, output_root_for_review, episode_inference=episode_inference
         )
         print("\n" + "=" * 74)
-        print(" SERIES BASELINE — RECONFIRM TRACK SOURCES")
+        print(" SERIES BASELINE — VALIDATE TRACK SOURCES" if any(p.decisions for p in plans)
+              else " SERIES BASELINE — RECONFIRM TRACK SOURCES")
         print("=" * 74)
         if manual_refresh and not source_origin_refresh:
             print("You requested a fresh track/source review for this series in Settings.")
-        else:
+        elif source_origin_refresh:
             print("This preparation batch includes the first episode of the series.")
-        print("Kurina is ignoring remembered source choices and profile ranking hints for")
-        print("competing candidates. It will also review source variants that occur in")
+        else:
+            print("Assessment evidence changed. Checking affected choices again.")
+        print("Current Assessment choices carry forward where evidence matches.")
+        print("Kurina is ignoring older remembered choices for competing candidates.")
+        print("It will also review source variants that occur in")
         print("different episodes before any output is prepared.")
         variant_review_complete = review_subtitle_source_variants(plans, profile)
 
     resolve_batch_ambiguities(plans, profile, reuse_saved_preferences=not baseline_choice_review)
+    updated = {p.observation_id: p for p in plans if p.observation_id}
+    for row in episode_rows:
+        for entry in row.get("files", []):
+            prior = entry.get("plan")
+            if prior and prior.observation_id in updated:
+                entry["plan"] = updated[prior.observation_id]
     if baseline_choice_review and variant_review_complete and not any(p.ambiguities for p in plans):
         _clear_track_decision_refresh(profile)
 
@@ -9035,40 +9486,33 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
     log_path = fix_dir / "Processing Log.txt"
     integrity_path = fix_dir / "Batch Integrity.txt"
 
+    _check_planned_tracks(selection, plans, profile)
     blocked = [p for p in plans if p.status == "REVIEW"]
     targets = [p for p in plans if p.status in {"READY", "INCOMPLETE"}]
     if blocked:
         print_batch_blocked(plans, context="assessment fix")
-        write_batch_integrity_report(integrity_path, plans, batch_blocked=True)
+        write_batch_integrity_report(integrity_path, plans, selection=selection, verify=verify, batch_blocked=True)
         with log_path.open("w", encoding="utf-8") as lf:
             lf.write("BATCH BLOCKED — no media was processed.\n")
             lf.write("Kurina will not silently prepare a partial subset when a selected episode requires review.\n\n")
             for plan in blocked:
                 lf.write(f"BLOCKED: {episode_label(plan)} — {_plan_terminal_reason(plan)}\n")
         print(f"Batch integrity report: {integrity_path}")
-        try:
-            from kurina.storage.database import default_database
-            default_database().record_action(
-                os.environ.get("KURINA_SESSION_ID"),
-                "remux",
-                f"Assessment Fix blocked by {len(blocked)} episode(s) requiring review",
-                "blocked",
-                {"output_root": str(output_root), "integrity_report": str(integrity_path)},
-            )
-        except Exception:
-            pass
         return 0
 
     if not targets:
-        write_batch_integrity_report(integrity_path, plans, verification_clean=True)
+        write_batch_integrity_report(integrity_path, plans, selection=selection, verify=verify, verification_clean=True)
         print("No track/content normalisation fixes remain after review.")
         return 0
 
     print(f"\nKurina will remux/normalise {len(targets)} episode(s) into: {output_root}")
     if input("Type REMUX to continue: ").strip() != "REMUX":
+        write_batch_integrity_report(integrity_path, plans, selection=selection, verify=verify, cancelled=True)
         print("Cancelled. Existing library files were left untouched.")
         return 0
 
+    if _order_gate(script_dir, selection, profile, titles, plans, integrity_path) is None:
+        return 0
     manifest = load_manifest(output_root, profile)
     collisions = []
     for plan in targets:
@@ -9085,7 +9529,7 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
             for plan in targets
         }
         write_batch_integrity_report(
-            integrity_path, plans, process_results=process_results,
+            integrity_path, plans, selection=selection, verify=verify, process_results=process_results,
             verification_clean=False,
             integrity_blockers=[reason for _plan, reason in collisions],
         )
@@ -9147,45 +9591,37 @@ def _prepare_assessment_remuxes(script_dir: Path, profile: dict, episode_rows: L
             )
         except Exception as exc:
             print(red(f"\n⚠ MANAGED OUTPUT VERIFICATION ERROR: {type(exc).__name__}: {exc}"))
-            verification_clean = False
+            verification_clean = RunOutcome("failed", reasons=(str(exc),))
 
     identity_blockers = batch_output_identity_blockers(plans, output_root) if success else []
-    write_batch_integrity_report(
+    if not processing_complete:
+        identity_blockers.append("Processing incomplete or managed output preservation failed")
+    summary = write_batch_integrity_report(
         integrity_path,
-        plans,
+        plans, selection=selection, verify=verify,
         process_results=process_results,
         verification_clean=verification_clean,
         integrity_blockers=identity_blockers,
     )
 
-    final_success = processing_complete and verification_clean
-    try:
-        from kurina.storage.database import default_database
-        default_database().record_action(
-            os.environ.get("KURINA_SESSION_ID"),
-            "remux",
-            f"Assessment Fix processed {success}/{len(targets)} episode(s); closed-loop verification {'passed' if verification_clean else 'failed'}",
-            "complete" if final_success else "partial",
-            {"output_root": str(output_root), "verification_clean": verification_clean, "integrity_report": str(integrity_path)},
-        )
-    except Exception:
-        pass
+    final_success = processing_complete and verification_clean and summary.complete
 
     if final_success:
-        print(green("\n✓ ASSESSMENT FIX SUCCESSFUL — every selected episode reached a verified terminal state."))
+        print(green(f"\n✓ ASSESSMENT FIX — {summary.verdict}"))
     else:
         print(red("\n⚠ ASSESSMENT FIX NEEDS ATTENTION — Kurina has not certified this batch as complete."))
         if identity_blockers:
             for item in identity_blockers[:20]:
                 print(red(f"  ⚠ {item}"))
     print(f"Batch integrity report: {integrity_path}")
-    return success
+    return success if final_success else 0
 
 def assessment_post_actions(*, script_dir: Path, profile: dict, library_root: Path,
                             network: Optional[Tuple[str, str]], episode_rows: List[dict],
                             missing_pairs: List[Tuple[int, int]], extra_review: List[dict],
-                            report: Path, mkvmerge: str, scope_choice: str, titles: TitleDB) -> int:
+                            report: Path, mkvmerge: str, scope_choice: str, titles: TitleDB, selection=None) -> RunOutcome:
     """Keep the assessment context alive until the user explicitly leaves it."""
+    selection = selection or _assessment_selection(episode_rows, extra_review)
     naming_action_done = False
     while True:
         needs_work = [r for r in episode_rows if r.get("quality_control") == "NEEDS_WORK"]
@@ -9228,7 +9664,9 @@ def assessment_post_actions(*, script_dir: Path, profile: dict, library_root: Pa
             # v0.7.2 batch-integrity rule: do not offer a partial preparation when
             # another selected episode is already known to be REVIEW. A blocked
             # episode may stop the batch, but it may never silently disappear.
-            if preparable_plans and not blocked_preparation_plans:
+            if ambiguity_plans and all(p.ambiguities for p in blocked_preparation_plans):
+                actions.append(("prepare", "Remux / resolve pending track decisions before processing"))
+            elif preparable_plans and not blocked_preparation_plans:
                 actions.append(("prepare", f"Remux / normalise {len(preparable_plans)} episode(s) to Kurina Output"))
             elif preparable_plans and blocked_preparation_plans:
                 actions.append(("blockers", f"Show preparation blockers ({len(blocked_preparation_plans)} episode(s))"))
@@ -9264,18 +9702,18 @@ def assessment_post_actions(*, script_dir: Path, profile: dict, library_root: Pa
         if key == "different":
             return assess_existing_library(script_dir)
         if key == "back":
-            return 0
+            return selection.outcome if selection.outcome is not None else RunOutcome("review_required")
         if key == "name":
             if network:
                 print(f"\n{len(naming_only)} naming-only issue(s) will be prepared with corrected names in Kurina Output; the network library remains untouched.")
                 if input("Prepare those corrected copies? [Y/n]: ").strip().lower() in {"", "y", "yes"}:
-                    fixed = _fix_assessment_naming_rows(naming_only, profile, network)
+                    fixed = _fix_assessment_naming_rows(naming_only, profile, network, selection=selection, mkvmerge=mkvmerge)
                     naming_action_done = fixed > 0
             else:
                 print(f"\n{len(naming_only)} naming-only issue(s) can be renamed in place without remuxing.")
                 print("Kurina will never overwrite an existing filename; case-only changes use a rollback-safe temporary rename.")
                 if input("Rename those files now? [y/N]: ").strip().lower() in {"y", "yes"}:
-                    fixed = _fix_assessment_naming_rows(naming_only, profile, network)
+                    fixed = _fix_assessment_naming_rows(naming_only, profile, network, selection=selection, mkvmerge=mkvmerge)
                     naming_action_done = fixed > 0
             print("Kurina can now recheck this same target to verify the filename change.")
             continue
@@ -9294,12 +9732,12 @@ def assessment_post_actions(*, script_dir: Path, profile: dict, library_root: Pa
                 print(orange(f"◐ {remaining} ambiguity decision(s) remain unresolved."))
             continue
         if key == "prepare":
-            success = _prepare_assessment_remuxes(script_dir, profile, episode_rows, mkvmerge, titles)
+            success = _prepare_assessment_remuxes(script_dir, profile, episode_rows, mkvmerge, titles, selection=selection)
             if success:
                 output_root = resolve_output_root(library_root, profile)
                 print(green("✓ Remux/normalisation complete. Kurina verified the managed output automatically."))
                 post_fix_completion_menu(profile, output_root)
-                return 0
+                return selection.outcome
             continue
 
 
@@ -10095,7 +10533,7 @@ def _write_recovery_report(
     report.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def recover_incomplete_outputs(script_dir: Path, target: Optional[Path] = None) -> int:
+def recover_incomplete_outputs(script_dir: Path, target: Optional[Path] = None) -> RunOutcome:
     """Identify orphan/incomplete episodic outputs without changing any media.
 
     Evidence is layered: historical Kurina manifest provenance, exact Matroska
@@ -10105,36 +10543,36 @@ def recover_incomplete_outputs(script_dir: Path, target: Optional[Path] = None) 
     mkvmerge = find_mkvmerge()
     if not mkvmerge:
         print("\nERROR: mkvmerge was not found. MKVToolNix must be installed in /Applications.")
-        return 0
+        return RunOutcome("failed")
     target = target or choose_folder("Choose the folder containing the strange/incomplete episode files Kurina should identify.")
     if target is None:
         print("Cancelled. Nothing was changed.")
-        return 0
+        return RunOutcome("cancelled")
     if not target.exists() or not target.is_dir():
         print(f"\nERROR: Recovery target is not a folder: {target}")
-        return 0
+        return RunOutcome("failed")
 
     print("\nKURINA — ORPHAN / INCOMPLETE EPISODE RECOVERY")
     print("READ-ONLY: this workflow will not rename, move, overwrite or delete media.")
 
     profile = resolve_remux_profile(script_dir, target)
     if not profile:
-        return 0
+        return RunOutcome("review_required")
     profile = apply_media_policy(profile)
     if media_kind(profile) != "series":
         print("Recovery is episodic-only. No media was changed.")
-        return 0
+        return RunOutcome("review_required")
     try:
         titles = load_titles(script_dir, profile)
     except Exception as exc:
         print(f"\nERROR loading title database/cache: {exc}")
-        return 0
+        return RunOutcome("failed")
 
     files, ignored_extras, _ignored_dirs = _assessment_scan_paths(target, profile)
     files = [path for path in files if path.suffix.lower() == ".mkv" and VERSIONS_DIRNAME not in path.parts]
     if not files:
         print("\nNo MKV episode candidates were found beneath the selected folder.")
-        return 0
+        return RunOutcome("review_required")
 
     manifest_files = recovery_manifest_paths(target, profile)
     records = recovery_manifest_records(manifest_files)
@@ -10176,7 +10614,7 @@ def recover_incomplete_outputs(script_dir: Path, target: Optional[Path] = None) 
 
     if not candidate_rows:
         print(green("\n✓ No orphan/non-identifiable MKV files were found. Kurina changed nothing."))
-        return 0
+        return RunOutcome("success")
 
     print(orange(f"\n◐ Recovery candidates: {len(candidate_rows)}"))
     for path, _tagged, reasons, _data in candidate_rows:
@@ -10286,18 +10724,7 @@ def recover_incomplete_outputs(script_dir: Path, target: Optional[Path] = None) 
 
     print(f"\nRecovery report: {report}")
     print("No media file was renamed, moved, overwritten or deleted.")
-    try:
-        from kurina.storage.database import default_database
-        default_database().record_action(
-            os.environ.get("KURINA_SESSION_ID"),
-            "recover",
-            f"Read-only recovery identified {len(certain) + len(high)}/{len(decisions)} orphan candidate(s) with high confidence",
-            "complete",
-            {"target": str(target), "report": str(report)},
-        )
-    except Exception:
-        pass
-    return 0
+    return RunOutcome("success" if len(certain) + len(high) == len(decisions) else "review_required", report=str(report))
 
 
 def batch_sources_include_series_origin(files: List[Path], profile: dict) -> bool:
@@ -10379,31 +10806,33 @@ def rebuild_plans_for_baseline_choice_review(
                 review_ranked_choices=True,
                 episode_inference=episode_inference,
             ))
+            rebuilt[-1].observation_id = plan.observation_id
+            _replay_decisions(plan, rebuilt[-1], profile)
         else:
             rebuilt.append(plan)
     return rebuilt
 
 
-def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
+def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> RunOutcome:
     """Purpose-driven REMUX flow: understand → resolve → plan → batch → validate."""
     mkvmerge = find_mkvmerge()
     if not mkvmerge:
         print("\nERROR: mkvmerge was not found. MKVToolNix must be installed in /Applications.")
-        return 0
+        return RunOutcome("failed")
     version = subprocess.run([mkvmerge, "--version"], stdout=subprocess.PIPE, text=True).stdout.strip()
     print(f"\nMKVToolNix: {version}")
 
     input_root = input_root or choose_folder("Choose the downloaded/source folder you want Kurina to make library-ready.")
     if input_root is None:
         print("Cancelled. Nothing was changed.")
-        return 0
+        return RunOutcome("cancelled")
     if path_is_inside(input_root, kurina_output_base()):
         print("That folder is inside Kurina Output. Use Assess for managed output, or choose the downloaded/source folder you want to remux.")
-        return 0
+        return RunOutcome("review_required")
 
     resolved_kind = resolve_media_kind_for_folder(script_dir, input_root)
     if resolved_kind is None:
-        return 0
+        return RunOutcome("cancelled")
     if resolved_kind is MediaKind.MOVIE:
         return movie_collection_workflow(script_dir, input_root, remux=True)
 
@@ -10415,17 +10844,17 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
         print("  0 — Stop and review the source / metadata")
         if input("Choose [0]: ").strip() == "1":
             return movie_collection_workflow(script_dir, input_root, remux=True)
-        return 0
+        return RunOutcome("review_required")
     if not maybe_prompt_japanese_series_presentation(profile, input_root):
-        return 0
+        return RunOutcome("cancelled")
     profile = apply_media_policy(profile)
     if media_kind(profile) == "series" and not require_valid_series_profile(profile):
-        return 0
+        return RunOutcome("review_required")
     try:
         titles = load_titles(script_dir, profile)
     except Exception as exc:
         print(f"\nERROR loading title database/cache: {exc}")
-        return 0
+        return RunOutcome("failed")
 
     output_root = resolve_output_root(input_root, profile)
     print(f"\nSource: {input_root}")
@@ -10440,11 +10869,19 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
 
     files, ignored_extra_files, _ignored_dirs = _assessment_scan_paths(input_root, profile)
     files = [p for p in files if not path_is_inside(p, kurina_output_base())]
+    selection = _selection_for_folder(input_root, files, ignored_extra_files)
+    verify = _output_verifier(mkvmerge, profile, selection)
     if not files:
+        print(selection.coverage())
+        if selection.items:
+            write_batch_integrity_report(processing_reports_dir(profile) / "Selection Integrity.txt", [],
+                                         selection=selection, verify=verify)
         print("\nNo supported episode-candidate media files were found beneath the selected folder.")
-        return 0
+        return selection.outcome if selection.outcome is not None else RunOutcome("review_required")
     print(f"Found {len(files)} episode-candidate media file(s)." + (f" Ignored {len(ignored_extra_files)} recognised extra(s)." if ignored_extra_files else ""))
     episode_inference = build_episode_identity_inference(script_dir, input_root, files, profile, titles)
+    confirm_episode_mapping(episode_inference)
+    selection.inference = episode_inference
     print_episode_identity_inference(episode_inference)
     print("Scanning tracks and building one complete processing plan...\n")
 
@@ -10471,6 +10908,9 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
             plan.reviews.append(f"Could not inspect media: {exc}")
             plans.append(plan)
 
+    for plan in plans:
+        selection.bind(plan)
+    print(selection.coverage())
     # Metadata mapping can independently establish S01E01 even if the raw filename
     # pass could not.  If that happens, rebuild once with editorial ranking disabled.
     mapped_origin_refresh = batch_includes_series_origin(plans)
@@ -10522,6 +10962,7 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
     if imported:
         save_manifest(output_root, manifest)
         print(f"✓ Imported {imported} historical processing record(s) into the central series manifest.")
+    _check_planned_tracks(selection, plans, profile)
     mark_processed_outputs(mkvmerge, plans, profile, manifest)
     mark_existing_central_outputs(mkvmerge, plans, profile, manifest)
 
@@ -10548,23 +10989,24 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
 
     if reviews:
         print_batch_blocked(plans, context="remux")
-        write_batch_integrity_report(integrity_report_path, plans, batch_blocked=True)
+        write_batch_integrity_report(integrity_report_path, plans, selection=selection, verify=verify, batch_blocked=True)
         print("Resolve the remaining issue(s) or obtain a better source, then run Remux again. Nothing was remuxed.")
         print(f"Batch integrity report: {integrity_report_path}")
-        return 0
+        return selection.outcome
 
     targets = ready + incomplete
     if not targets:
-        write_batch_integrity_report(integrity_report_path, plans, verification_clean=True)
-        print(green("\n✓ Nothing needs remuxing. Every detected episode is already prepared/compliant."))
+        write_batch_integrity_report(integrity_report_path, plans, selection=selection, verify=verify, verification_clean=True)
+        print("No new processing targets. See the selection verdict above.")
         print(f"Batch integrity report: {integrity_report_path}")
-        return 0
+        return selection.outcome
 
     if incomplete:
         print(orange(f"\n◐ {len(incomplete)} episode(s) are safe to process but will remain NEEDS WORK because preferred content is absent from the source."))
         if input("Include these episodes in the batch? [Y/n]: ").strip().lower() not in {"", "y", "yes"}:
+            write_batch_integrity_report(integrity_report_path, plans, selection=selection, verify=verify, cancelled=True)
             print("Cancelled. Nothing was remuxed so the selected folder remains one coherent batch.")
-            return 0
+            return selection.outcome
 
     existing = [p for p in targets if p.output and p.output.exists()]
     conflict_action = "skip"
@@ -10576,8 +11018,9 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
         raw = input("Choose: ").strip()
         conflict_action = {"1": "replace", "2": "keep_both"}.get(raw, "cancel")
         if conflict_action == "cancel":
+            write_batch_integrity_report(integrity_report_path, plans, selection=selection, verify=verify, cancelled=True)
             print("Cancelled. Nothing was remuxed.")
-            return 0
+            return selection.outcome
 
     preserved_before = managed_output_snapshot(output_root)
 
@@ -10587,9 +11030,12 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
     print(green("✓ 0 unresolved blockers"))
     print(f"Output: {output_root}")
     if input("Type REMUX to start the batch: ").strip() != "REMUX":
+        write_batch_integrity_report(integrity_report_path, plans, selection=selection, verify=verify, cancelled=True)
         print("Cancelled. Nothing was remuxed.")
-        return 0
+        return selection.outcome
 
+    if _order_gate(script_dir, selection, profile, titles, plans, integrity_report_path) is None:
+        return selection.outcome
     process_log_path = report_dir / f"Remux — {stamp}" / "Processing Log.txt"
     success = 0
     process_results: Dict[str, Tuple[bool, str]] = {}
@@ -10654,33 +11100,24 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
             )
         except Exception as exc:
             print(red(f"\n⚠ MANAGED OUTPUT VERIFICATION ERROR: {type(exc).__name__}: {exc}"))
-            verification_clean = False
+            verification_clean = RunOutcome("failed", reasons=(str(exc),))
 
     identity_blockers = batch_output_identity_blockers(plans, output_root) if success else []
-    write_batch_integrity_report(
+    if not processing_complete:
+        identity_blockers.append("Processing incomplete or managed output preservation failed")
+    summary = write_batch_integrity_report(
         integrity_report_path,
-        plans,
+        plans, selection=selection, verify=verify,
         process_results=process_results,
         verification_clean=verification_clean,
         integrity_blockers=identity_blockers,
     )
 
-    final_success = processing_complete and verification_clean
-    try:
-        from kurina.storage.database import default_database
-        default_database().record_action(
-            os.environ.get("KURINA_SESSION_ID"),
-            "remux",
-            f"Remux processed {success}/{len(targets)} episode(s); closed-loop verification {'passed' if verification_clean else 'failed'}",
-            "complete" if final_success else "partial",
-            {"output_root": str(output_root), "verification_clean": verification_clean, "integrity_report": str(integrity_report_path)},
-        )
-    except Exception:
-        pass
+    final_success = processing_complete and verification_clean and summary.complete
 
     if final_success:
         print("\n" + "=" * 74)
-        print(green("✓ REMUX SUCCESSFUL"))
+        print(green(f"✓ REMUX — {summary.verdict}"))
         print(green("✓ Remux complete → assessed → naming compliant → final assessment clean"))
         print("=" * 74)
         post_fix_completion_menu(profile, output_root)
@@ -10694,7 +11131,7 @@ def media_workflow(script_dir: Path, input_root: Optional[Path] = None) -> int:
         print("Kurina has deliberately NOT declared this batch successful.")
         print("=" * 74)
     print(f"Batch integrity report: {integrity_report_path}")
-    return 0
+    return selection.outcome
 
 
 

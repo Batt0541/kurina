@@ -335,3 +335,130 @@ slots. Provider mappings remain the authority that confirms whether an inferred
 ordinal corresponds to a real episode in the selected series/order.
 
 The protected remux execution core remains downstream and unchanged.
+
+## v0.8.3 resolution flow
+
+See the [baseline audit](IDENTITY_AUDIT_v0.8.3.md) for reproduction limits.
+The final v0.8.3 release includes 3A–3H. Native acceptance passed. The managed-series assessment and the current batch ledger have distinct scopes. Clearer count labels are deferred to v0.8.4.
+
+1. Discovery snapshots paths before profile filtering. Media observations
+   remain available even when no grammar matches. Group by parent directory,
+   numeric slot and invariant prefix. Each cohort contributes its own ordinal
+   map. The singular grammar field is a legacy view.
+2. Series hints carry provenance, coverage and optional year. Resolve them
+   against path context, profiles and provider aliases. Search may supply
+   additional episode evidence. Confirm scope against the selected order
+   once the provider cache is available.
+3. Episode inference consumes explicit pairs, structural seasons and
+   provider-backed ordinals. Resolve duplicate claims on the mapped pair.
+   Keep the existing Evidence, Confidence and Resolution objects through
+   planning. The provider index joins orders by episode ID and records
+   missing naming evidence separately from order conflicts. Runtime owns
+   network access, cache writes, interaction and execution.
+
+### Proposed downstream work, outside this milestone
+
+- **3D**. Represent each observed track and independent language, region,
+  semantic role and lineage claims. Preserve uncertainty with a reason.
+- **3E**. Apply explicit editorial policy, then rank every eligible candidate.
+  Keep unresolved tracks available for a decision.
+- **3F**. Present all viable choices with evidence and consequences. Reuse an
+  answer only within its authorised scope and matching track signature.
+- **3G**. Keep raw episode and season titles. Derive a separate display title
+  only where a redundant prefix is substantiated.
+- **3H**. Carry selection identifiers through planning and Assessment Fix.
+  Reconcile each file and track against verified results, explicit exclusions,
+  outstanding review and failures. Preserve current remux safety boundaries.
+
+## v0.8.3 semantic track selection, 3D–3F checkpointed
+
+Each EpisodePlan indexes observed audio and subtitle streams by local ID.
+TrackIdentity retains the original Track (codec, channels, title, raw tags
+and flags), language and region claims with separate confidence, evidence,
+role, conflict and source family. The application layer interprets metadata,
+compares preferences and matches scopes. Runtime supplies subtitle density,
+profile settings, database access and Terminal interaction.
+
+Classification accounts for retained tracks, unresolved evidence, candidates
+awaiting a choice and policy exclusions. An explicit choice updates the same
+roles, exclusions and review reasons used by the remux planner. The
+`track_dispositions` property derives the current state from those decisions.
+Phase 3H reconciles these dispositions against the discovery inventory
+and installed output. The remux command, validation and execution functions
+remain unchanged.
+
+A scope signature includes language, region, role, flags, codec, channels and
+lineage. A unique audio family may bridge contributor or master-year variants.
+Colliding families require variant comparison. Identical unresolved candidates
+cannot be individually propagated by index. Cohort matching additionally
+requires a common directory, season and release shape with only the episode
+ordinal masked. A confirmed series preference uses the existing Kurina.db
+user-decision keys and a stricter, order-independent set of variant signatures.
+A changed set, missing signature or ambiguous match cannot replay that choice
+on classified plans. Explicit subtitle variant restrictions remain separate.
+
+## v0.8.3 presentation and integrity (3G–3H)
+
+`application.presentation` projects raw season and episode labels into an
+inspectable prefix, display title and portable filename component. The
+output planner supplies season context only for a matching titled folder.
+This projection never edits the provider cache or identity keys.
+
+The canonical filename is `[Series Name] sXXeXX - [Episode Presentation Title].mkv`.
+`episode_presentation` tries the full label first. For a titled folder such as
+`Omega - Part 1`, it can also match the complete scope `Omega` at a colon
+or dash boundary. The shorter match preserves internal punctuation and
+requires meaningful suffix text. A generic folder supplies no such evidence.
+Generation and the managed naming audit both call `render_output_path`.
+Assessment compares the source filename with the same planned filename.
+
+`application.integrity.Selection` snapshots the discovery scope before
+filtering. Each original path seeds a deterministic observation ID carried
+by the plan across rebuilds and output renames. This is a selection-local
+key, not a content fingerprint. Assessment Fix keeps the same inventory
+even when only a subset needs work. The processing manifest records the ID,
+stream dispositions and reasons for omissions.
+
+Reconciliation compares the initial audio/subtitle IDs with current
+TrackIdentity decisions and checks for missing or duplicate assignments.
+The runtime reopens installed outputs, checks the existing validation
+contract and compares ordered codecs and channel counts. Already-compliant
+items also need readback. The report separates queue execution from verified
+coverage and lists per-season totals, file outcomes and stream decisions.
+
+### RC2 decision and outcome boundaries
+
+A grouped ordinal can denote a local collection. Provider season labels,
+contiguous ranges and complete episode sets must corroborate it. Competing
+destinations require one batch confirmation. Assessment Fix carries forward
+the selected mapping. Folder numbering alone cannot establish a TV season.
+
+Each authorised observation carries a session decision bound to the episode,
+policy, scope and candidate signatures with multiplicity. Rebuilds replay
+compatible choices. Managed readback checks the authorised set projected
+through the existing target metadata rules, independently of local IDs.
+Manifest records are audit evidence. They grant no authority to another run.
+
+RunOutcome connects the integrity report, CLI, session and action history.
+Output checks and editorial review have separate results. Extracting wider
+workflow orchestration from the runtime adapter remains post-v0.8.3 work.
+
+## Release numbering reconciliation
+
+Provider indexing retains episode IDs, season labels and order evidence from the existing cache. The episode_order resolver checks explicit regular coordinates against the selected order. A literal contradiction triggers comparison of the sorted source sequence with a contiguous provider prefix ending at a season boundary. The prefix may exclude later arcs. For a partial single season, at least two unique title anchors must cover every selected episode and agree on the offset. Competing orders need discriminating evidence. Absolute and collection-local inference keep their existing paths.
+
+EpisodeCoordinate binds source, sequence position and canonical pair to provider ID, order and titles. Assessment previews a proposal once. Reuse is limited to the same session, root, profile policy, file mapping and catalogue evidence. Persistent release fingerprints are deferred. Recheck the selection and catalogue at handoff and before execution. Verify the canonical provider identity on output and report translation separately from execution. The original ledger remains authoritative.
+
+## Numeric release groups and subseries
+
+Episode identity reads bounded Sxx tokens inside release folders. The prefix supplies name evidence and the technical suffix is discarded. The scoped resolver compares distinctive root or release words with adjacent season labels in the selected provider cache, discounting series and release terms. It tests local ordinals against group lengths and continuous ordinals against the scoped catalogue. It checks group membership, provider IDs and competing orders. A reset preserves each group's episode numbers. A missing file never moves subsequent coordinates.
+
+NumberingScope records the name, mode, observed group ranges and provider lengths on the existing OrderDecision. Material changes use the same one-time preview, session evidence checks and canonical verification as explicit release translation. Unchanged literal mappings need no approval. Named flat subsets without structural anchors require review. Genuine series-root ordinals retain their existing path.
+
+An exact recognised title following a leading ordinal can contradict a proposed destination. Unmatched translated titles supply no negative evidence. There is no fuzzy translation or new provider request. Missing or ambiguous collection labels can leave a release unresolved.
+
+## Structural provider windows
+
+When season labels are absent or insufficient, scoped_order searches adjacent regular seasons with complete episode numbering. A partial matching label constrains the search. The resolver requires a collection cue, consecutive source groups and a compatible span. Continuous ordinals index the window directly. Reset groups must match individual season lengths. Whole-series position one cannot substitute for an unanchored collection.
+
+Structural discovery requires a start at one and allows one internal omission in a continuous span. Sparse or partial selections need independent scope evidence such as matching cached season labels. Recognised conflicting episode titles reject a window. Canonical folder numbers can distinguish otherwise compatible windows. Equal alternatives stay unresolved and appear in the report. Provider ID checks and the existing decision context still apply. The selected cache supplies episode identities and titles. No date inference or new metadata calls are used.

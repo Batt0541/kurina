@@ -1,4 +1,4 @@
-KURINA v0.8.2 — PROFILE GUIDE
+KURINA v0.8.3 — PROFILE GUIDE
 ===========================
 
 Profiles describe SERIES RULES. Persistent SERIES STATE belongs in Kurina.db.
@@ -128,3 +128,38 @@ Profile JSON = declarative media standard / release rules.
 Kurina.db    = selected episode order, sessions, assessments, actions and persistent series state.
 Metadata cache = provider facts/order maps.
 Reports      = generated views/evidence, not the canonical state database.
+
+v0.8.3 working guidance (3A–3C)
+Explicit SxxEyy or 1x01 pairs take precedence over inferred absolute numbering.
+Keep intentional release-season aliases in the profile. Structural Season
+folders scope local ordinals. A partial selection need not start at episode 1.
+Check conflicting identifiers and duplicate releases before proceeding.
+An untranslated Special outside the selection can produce a cache warning.
+Review a selected episode with missing naming evidence or refresh metadata.
+Remux still requires the selected episode order.
+
+v0.8.3 track review (3D–3F)
+Set regional_preferences by base language in descending preference order.
+For example, es-ES identifies Spain and es-419 identifies Latin America.
+SPA alone does not establish Spain. A unique supported match can select
+automatically. A single usable language fallback remains eligible. Missing
+required languages block, preferred gaps mark incomplete and optional gaps
+carry no penalty.
+
+Check the evidence and coverage shown in pre-flight. A matching season,
+release cohort or batch decision follows compatible streams across changing
+track IDs. A partial candidate applies only where it matches. Cancel leaves
+the question open. Confirm an unknown track only in an appropriate vacant
+profile role. Saving a series choice requires separate confirmation.
+
+A titled season folder can carry the season label once. Kurina shortens
+only an episode title with that complete repeated prefix and a usable suffix.
+Provider titles stay intact.
+
+Final integrity covers the original selection, including files outside the
+Fix queue. Confirm unknown streams or explicitly exclude optional content
+at the intended scope. A full role list does not discard extra tracks.
+Set exclude_commentary to true in audio or subtitles only to omit confirmed
+commentary. Regional preferences may supersede proven same-role alternatives.
+A genuinely absent preference can yield success with known limitations.
+Unresolved source tracks still require review.

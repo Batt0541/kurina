@@ -1,0 +1,53 @@
+Kurina v0.8.3 — Identity and Content Resolution (final)
+
+Automated validation passed 384 tests. Native macOS acceptance verified
+Omega 97/97, Lost Canvas 26/26 and the final filename correction.
+
+3A  Separate release labels and technical metadata from series candidates.
+    Compare filename consensus with path, year and provider alias evidence.
+3B  Resolve multiple season and release cohorts in one collection. Preserve
+    explicit numbering, partial selections and scoped duplicate review.
+3C  Retain provider identities when translations are incomplete. Surface
+    naming issues on dependent episodes and preserve order requirements.
+
+3D  Record semantic track evidence and guard unresolved streams from omission.
+3E  Rank regional variants independently from source families and local IDs.
+3F  Show alternatives and coverage, support scoped decisions and require
+    compatible candidate signatures for remembered semantic choices.
+
+3G  Remove confirmed redundant season prefixes from episode presentation
+    while retaining raw provider facts and legitimate title punctuation.
+    Recognise a delimited subseries prefix from a numbered part folder
+    in both filename generation and verification. Keep folder names intact.
+3H  Reconcile the original selection across Assessment Fix, track decisions
+    and output readback. Report execution separately from selection success.
+    Distinguish missing preferences from unresolved observed content.
+
+Assessment and Remux
+- Reuse compatible decisions within a session, including Keep All. Reopen
+  review when candidates change. Report success, known limitations, review,
+  partial completion, cancellation and failure separately.
+
+- Review competing collection numbering once per batch. Preserve current
+     Assessment decisions across rebuild and output checks. Separate track
+     policy from file verification and persist the workflow verdict. Reject
+     invalid scope input and label subtitle streams correctly.
+
+Episode order reconciliation
+- Preserve explicit release numbers alongside sequence positions and canonical provider identities.
+- Preview a supported regrouping once per assessment and recheck evidence before writing.
+- Report unresolved numbering separately and retain every selected file in integrity checks.
+
+Scoped numbering
+- Recognise embedded release-season tokens and distinguish season resets from continuous subseries ordinals.
+- Preview confirmed collection boundaries, retain source numbering through gaps and request review for ambiguous offsets.
+
+Provider window discovery
+- Discover contiguous regular seasons for scoped releases even when cached labels are generic.
+- Preserve episode ordinals across differing group boundaries and explain competing windows before processing.
+
+Limitations and follow-up
+- Ambiguous provider ranges and unknown tracks require review. Sparse
+  selections need independent anchors. Title matching does not translate languages.
+- v0.8.4 follow-up — distinguish managed-series assessment totals from the
+  current processing batch. The integrity ledger retains its original scope.

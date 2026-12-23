@@ -1,4 +1,9 @@
-KURINA v0.8.2 — DISCOVERY & MATCHING PIPELINE
+KURINA v0.8.3 — FINAL
+Open RUN_KURINA.command. Assess the original selection first and check episode
+mapping and track choices before Remux. Review the final integrity ledger for
+the current batch. See Changelogs/CHANGELOG v0.8.3.txt for release details.
+
+Previous release background
 =============================================
 
 Kurina v0.8.2 extends the v0.8 Evidence / Confidence / Resolution foundation

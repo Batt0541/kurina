@@ -246,11 +246,11 @@ class KurinaV082DiscoveryPipelineTests(unittest.TestCase):
         self.assertEqual(plan.identity.title, "Episode 1")
         self.assertFalse(plan.reviews)
 
-    def test_v082_version_is_consistent(self):
+    def test_release_candidate_version_is_consistent(self):
         import kurina
         from kurina.engine import runtime
-        self.assertEqual(kurina.__version__, "0.8.2")
-        self.assertEqual(runtime.APP_VERSION, "0.8.2")
+        self.assertEqual(kurina.__version__, "0.8.3")
+        self.assertEqual(runtime.APP_VERSION, "0.8.3")
 
 
 if __name__ == "__main__":

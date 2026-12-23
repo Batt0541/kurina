@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from .text import normalise_text
-from .inference import Resolution, RiskFlag
+from .inference import Confidence, Resolution, RiskFlag
 
 
 @dataclass
@@ -30,6 +30,36 @@ class Track:
         return normalise_text(self.name)
 
 
+@dataclass(frozen=True)
+class TrackIdentity:
+    """Semantic claims about one observed stream. Track IDs are local only."""
+    track: Track
+    language: str
+    region: str
+    role: str
+    family: str
+    language_confidence: Confidence
+    region_confidence: Confidence
+    evidence: Tuple[str, ...]
+    conflict: bool = False
+    release_hint: str = ""
+
+    @property
+    def scope_signature(self) -> tuple:
+        """Audio masters may differ in year or contributor within one lineage."""
+        t = self.track
+        variant = self.family if t.type == "audio" and self.family else t.text
+        return (t.type, self.language, self.region, self.role, self.family, variant,
+                t.codec, t.channels or 0, t.forced, t.hearing_impaired, t.visual_impaired,
+                t.commentary, self.conflict, t.default,
+                t.language_ietf.lower(), t.language.lower(), self.release_hint)
+
+    @property
+    def signature(self) -> tuple:
+        """Require the exact variant for persistent preferences."""
+        return self.scope_signature + (self.track.text,)
+
+
 @dataclass
 class EpisodeIdentity:
     """Library representation of one episode.
@@ -41,6 +71,22 @@ class EpisodeIdentity:
     season: Optional[int] = None
     episode: Optional[int] = None
     title: str = ""
+
+
+@dataclass(frozen=True)
+class EpisodeCoordinate:
+    source: Tuple[int, int]
+    position: int
+    canonical: Tuple[int, int]
+    provider_id: int
+    order: str
+    season_title: str
+    title: str
+
+    def describe(self):
+        return ("Source S%02dE%02d → sequence %d → S%02dE%02d" %
+                (*self.source, self.position, *self.canonical) +
+                f" · {self.order} · provider ID {self.provider_id} · {self.season_title} · {self.title}")
 
 
 @dataclass
@@ -68,6 +114,30 @@ class EpisodePlan:
     # explain *why* an identity was inferred or blocked.
     identity_resolution: Optional[Resolution] = field(default=None, repr=False)
     risk_flags: List[RiskFlag] = field(default_factory=list, repr=False)
+
+    track_identities: Dict[int, TrackIdentity] = field(default_factory=dict, repr=False)
+    excluded_ids: set[int] = field(default_factory=set, repr=False)
+
+    decisions: list = field(default_factory=list, repr=False)
+    policy_issues: List[str] = field(default_factory=list)
+    coordinate: Optional[EpisodeCoordinate] = None
+    numbering_issue: str = ""
+    observation_id: str = ""
+    exclusion_reasons: Dict[int, str] = field(default_factory=dict)
+    superseded_by: Dict[int, int] = field(default_factory=dict)
+
+    @property
+    def track_dispositions(self) -> Dict[int, str]:
+        """Derived from live plan decisions so subsequent choices cannot go stale."""
+        selected = {t.id for t in self.roles.values()}
+        pending = {i for a in self.ambiguities if not a.get("unresolved") for i in a["candidate_ids"]}
+        dropped = {t.id for t in self.drop_tracks}
+        return {i: ("retain" if i in selected else
+                    "eligible" if i in pending else
+                    "explicitly excluded" if i in self.excluded_ids else
+                    "superseded" if i in dropped and i in self.superseded_by else
+                    "policy excluded" if i in dropped and i in self.exclusion_reasons else "unresolved")
+                for i in self.track_identities}
 
     @property
     def quality_status(self) -> str:
@@ -99,6 +169,14 @@ class TitleDB:
     by_absolute: Dict[int, Tuple[int, int, str]] = field(default_factory=dict)
     by_season_episode: Dict[Tuple[int, int], str] = field(default_factory=dict)
     source: str = "none"
+    provider_issues: Dict[Tuple[int, int], str] = field(default_factory=dict)
+    conflicting_absolutes: set[int] = field(default_factory=set)
+    cache_path: Optional[Path] = None
+    order: str = "official"
+    episode_ids: Dict[Tuple[int, int], int] = field(default_factory=dict)
+    identity_conflicts: set = field(default_factory=set)
+    season_names: Dict[int, str] = field(default_factory=dict)
+    other_orders: Dict[str, tuple] = field(default_factory=dict)
 
 @dataclass(frozen=True)
 class ExpectedEpisode:
