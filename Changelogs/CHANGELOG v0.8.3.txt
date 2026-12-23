@@ -1,5 +1,7 @@
-Kurina v0.8.3-rc1 — unreleased, 3A–3H implemented
-Synthetic acceptance complete. Native real-media acceptance pending.
+Kurina v0.8.3 — Identity and Content Resolution (final)
+
+Automated validation passed 384 tests. Native macOS acceptance verified
+Omega 97/97, Lost Canvas 26/26 and the final filename correction.
 
 3A  Separate release labels and technical metadata from series candidates.
     Compare filename consensus with path, year and provider alias evidence.
@@ -21,17 +23,31 @@ Synthetic acceptance complete. Native real-media acceptance pending.
     and output readback. Report execution separately from selection success.
     Distinguish missing preferences from unresolved observed content.
 
-Synthetic regression evidence only. Real-media acceptance remains open.
+Assessment and Remux
+- Reuse compatible decisions within a session, including Keep All. Reopen
+  review when candidates change. Report success, known limitations, review,
+  partial completion, cancellation and failure separately.
 
-Episode order reconciliation (unreleased)
+- Review competing collection numbering once per batch. Preserve current
+     Assessment decisions across rebuild and output checks. Separate track
+     policy from file verification and persist the workflow verdict. Reject
+     invalid scope input and label subtitle streams correctly.
+
+Episode order reconciliation
 - Preserve explicit release numbers alongside sequence positions and canonical provider identities.
 - Preview a supported regrouping once per assessment and recheck evidence before writing.
 - Report unresolved numbering separately and retain every selected file in integrity checks.
 
-Scoped numbering (unreleased)
+Scoped numbering
 - Recognise embedded release-season tokens and distinguish season resets from continuous subseries ordinals.
 - Preview confirmed collection boundaries, retain source numbering through gaps and request review for ambiguous offsets.
 
-Provider window discovery (unreleased)
+Provider window discovery
 - Discover contiguous regular seasons for scoped releases even when cached labels are generic.
 - Preserve episode ordinals across differing group boundaries and explain competing windows before processing.
+
+Limitations and follow-up
+- Ambiguous provider ranges and unknown tracks require review. Sparse
+  selections need independent anchors. Title matching does not translate languages.
+- v0.8.4 follow-up — distinguish managed-series assessment totals from the
+  current processing batch. The integrity ledger retains its original scope.

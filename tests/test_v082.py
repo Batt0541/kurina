@@ -249,8 +249,8 @@ class KurinaV082DiscoveryPipelineTests(unittest.TestCase):
     def test_release_candidate_version_is_consistent(self):
         import kurina
         from kurina.engine import runtime
-        self.assertEqual(kurina.__version__, "0.8.3-rc1")
-        self.assertEqual(runtime.APP_VERSION, "0.8.3-rc1")
+        self.assertEqual(kurina.__version__, "0.8.3")
+        self.assertEqual(runtime.APP_VERSION, "0.8.3")
 
 
 if __name__ == "__main__":

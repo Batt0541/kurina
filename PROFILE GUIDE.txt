@@ -1,4 +1,4 @@
-KURINA v0.8.3-rc1 — PROFILE GUIDE
+KURINA v0.8.3 — PROFILE GUIDE
 ===========================
 
 Profiles describe SERIES RULES. Persistent SERIES STATE belongs in Kurina.db.
@@ -138,7 +138,7 @@ An untranslated Special outside the selection can produce a cache warning.
 Review a selected episode with missing naming evidence or refresh metadata.
 Remux still requires the selected episode order.
 
-v0.8.3 track review (3D–3F, unreleased)
+v0.8.3 track review (3D–3F)
 Set regional_preferences by base language in descending preference order.
 For example, es-ES identifies Spain and es-419 identifies Latin America.
 SPA alone does not establish Spain. A unique supported match can select

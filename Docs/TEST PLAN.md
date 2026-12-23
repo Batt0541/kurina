@@ -364,7 +364,7 @@ empty directory entries and local provider doubles.
 | Provider | Legacy cache, absent alias, missing season title, selected versus optional orders, competing identities |
 | Negative controls | Movie sequels, changing technical tokens and years, bonus material and release labels |
 
-Original-media and live-provider acceptance remain outstanding. Track semantics,
+At the 3A–3C checkpoint, original-media and live-provider acceptance were outstanding. Track semantics,
 regional choices, title-prefix safety and original-selection verification require
 separate regression gates in 3D–3H.
 
@@ -384,7 +384,7 @@ check. All inputs are synthetic Matroska metadata. Density probes are mocked.
 | Kurina.db | Require confirmation and reject changed candidate sets. Family alone cannot settle different regions. |
 
 Real-media remux, actual font attachment verification and native macOS
-interaction remain separate acceptance work.
+interaction are separate from synthetic regression coverage.
 
 ## 3G–3H synthetic regression matrix
 
@@ -409,7 +409,12 @@ identity and track suites. The output probes use synthetic metadata.
 Before release, verify actual streams, attachments, playback, managed
 destinations and Assessment Fix on representative media and native macOS.
 
-Native acceptance for unreleased v0.8.3-rc1 is pending. Follow the [real-media guide](ACCEPTANCE%20v0.8.3.md).
+Final v0.8.3 passed 384 automated tests and native macOS acceptance for Omega, Lost Canvas and naming. Follow the [real-media guide](ACCEPTANCE%20v0.8.3.md).
+
+RC2 adds 24 synthetic tests in tests/test_rc2.py. Cover Chapter offsets,
+insufficient provider context, Yomi ASS, both Assessment handoffs, standalone
+baseline review, changed candidates, session isolation, scope validation,
+stream labels and six persisted outcomes. Media and provider I/O are simulated.
 
 ## Episode order regression
 

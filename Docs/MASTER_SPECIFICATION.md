@@ -7,8 +7,8 @@ Canonical product behaviour, architecture, safety rules, and approved roadmap
 | **Field** | **Canonical value** |
 |---|---|
 | Specification version | 1.5 — project-wide reconciliation through 13 December 2026 |
-| Current Main Build version | Kurina v0.8.2 — validated current main; 204 packaged tests OK |
-| Validated regression reference | Kurina v0.8.2 — current validated baseline; protected remux machinery preserved through the v0.8.2 validation |
+| Current Main Build version | Kurina v0.8.3 — final, 384 packaged tests passed |
+| Validated regression reference | Kurina v0.8.3 — protected remux machinery preserved |
 | Current approved directions | Evidence/confidence resolution; collection-first Discovery Manifest/shared grammar; fail-closed batch integrity; source-variant policy; experimental Source Fusion integration; canonical semantic subtitle/KRN architecture |
 | Source Fusion | Approved Kurina capability; experimental/isolated integration on feature/source-fusion. Timeline Compatibility Scanner 0.1.8 is validated as read-only evidence tooling; semantic subtitle analysis v0.2.2 is read-only with 19/19 regressions; fusion write path remains gated. |
 | Status | Canonical until superseded by an explicitly approved revision |
@@ -167,7 +167,7 @@ The current Main Build extends the v0.5 foundation with first-class identity, ev
 
 - v0.8.2 introduced collection-first Discovery Manifest and shared batch grammar: inventory the selected collection once, parse collection patterns consistently, corroborate with provider evidence, then reuse the manifest downstream. The Albator 84 E01–E22 fixture resolves as a 22-episode Series batch with provider corroboration.
 
-- v0.8.2 is the validated current main: 204 packaged tests passed, with compile/profile/launcher/ZIP checks and the protected remux machinery preserved.
+- v0.8.2 was the previous validated main: 204 packaged tests passed, with compile/profile/launcher/ZIP checks and the protected remux machinery preserved.
 
 ### External tools and services
 
@@ -768,7 +768,7 @@ Fusion results should be presented per matched episode and donor, with identity 
 
 ## 13. Current implementation and validation baseline
 
-Kurina v0.8.2 is the validated current Main Build and the canonical implementation baseline. A clean packaged validation passed 204 tests plus compile/profile/launcher/ZIP integrity checks, while the protected remux machinery remained unchanged. Earlier v0.5.2.1 remains a useful architectural regression landmark, not the current baseline.
+Kurina v0.8.3 is the validated Main Build. The previous baseline was v0.8.2. A clean packaged validation passed 204 tests plus compile/profile/launcher/ZIP integrity checks, while the protected remux machinery remained unchanged. Earlier v0.5.2.1 remains a useful architectural regression landmark, not the current baseline.
 
 - Canonical main areas remain Remux, Assess, Reports, and Settings; Fix stays contextual rather than becoming a fifth destination.
 
@@ -826,13 +826,13 @@ Kurina v0.8.2 is the validated current Main Build and the canonical implementati
 
 - Native SwiftUI frontend. The separated domain/application architecture itself is validated in v0.5.2.1.
 
-### Validated current baseline — v0.8.2
+### Previous validated baseline — v0.8.2
 
-VALIDATED. v0.8.2 is the current main and supersedes v0.6.2.1 as the project baseline. The earlier v0.5.2.1 Streaming Order regression remains closed and its modular foundation is inherited by the current build.
+VALIDATED. v0.8.2 superseded v0.6.2.1 as the project baseline. The earlier v0.5.2.1 Streaming Order regression remains closed and its modular foundation is inherited by the current build.
 
 - Current validation includes the inherited episode-order contract (distinct Story versus Streaming, One Piece Streaming Order, absolute-to-season/episode mapping) plus the v0.8 evidence/entity/discovery architecture.
 
-- Current packaged regression evidence: 204 tests passed in v0.8.2, with compilation, profile loading, launcher/ZIP checks, and protected remux machinery preserved. The historical v0.5.2.1 flexible-order fix passed its 18-check matrix and remains covered by the inherited behaviour.
+- Historical packaged regression evidence: 204 tests passed in v0.8.2, with compilation, profile loading, launcher/ZIP checks, and protected remux machinery preserved. The historical v0.5.2.1 flexible-order fix passed its 18-check matrix and remains covered by the inherited behaviour.
 
 - Validated end-to-end areas include discovery/identity resolution, subtitle-role handling, source-family/variant policy, preflight ambiguity resolution, central local output, fail-closed batch integrity, post-remux verification, HTML reports, SQLite state, navigation, and persistent history.
 
@@ -853,7 +853,7 @@ VALIDATED. v0.8.2 is the current main and supersedes v0.6.2.1 as the project bas
 | v0.4.4 — Intelligence & Workflow | IMPLEMENTED | Multi-signal role inference, explicit assessment scope, persistent assessment session, contextual actions, consolidated HTML report, series report organisation and direct opening; inherited by current main. |
 | v0.5 — Architecture Foundation | IMPLEMENTED / VALIDATED | Isolated MKV core, stable domain/application layers, SQLite state, persistent sessions, Scan → Assess → Plan → Execute → Verify, explicit episode ordering, thin CLI. |
 | v0.5.3 — Consistency Intelligence | IMPLEMENTED | Batch-wide source-family consistency before per-file ambiguity; regional ES/PT inference; consistent decisions with partial alternatives warned. |
-| v0.6–v0.8 — Current Main Build foundation | IMPLEMENTED / VALIDATED | Current main v0.8.2. Adds safe recovery/SMB finalisation, path-bounded identity, provenance-aware presentation, series source-variant policy, fail-closed batch integrity, contradiction-aware Evidence/Resolution domain models, entity-aware Series/Movie routing, and collection-first Discovery Manifest/shared grammar. 204 tests passed. |
+| v0.6–v0.8 — Current Main Build foundation | IMPLEMENTED / VALIDATED | Previous baseline v0.8.2. Adds safe recovery/SMB finalisation, path-bounded identity, provenance-aware presentation, series source-variant policy, fail-closed batch integrity, contradiction-aware Evidence/Resolution domain models, entity-aware Series/Movie routing, and collection-first Discovery Manifest/shared grammar. 204 tests passed. |
 | Source Fusion + canonical subtitle semantics | EXPERIMENTAL / ISOLATED | feature/source-fusion. Timeline scanner 0.1.8 validated read-only; semantic/KRN analyser v0.2.2 validated read-only (19/19). Next: lossless canonical ASS output, then single-episode compatibility-gated fusion write; main remains unchanged until acceptance. |
 | Provider-independent metadata architecture | CANONICAL / IMPLEMENTED FOUNDATION | Provider evidence → entity/identity resolution → provider-independent Kurina metadata. TMDB primary for movies; TVDB primary for series/episodes/order; local NFO/XML supporting only; no single global default provider. |
 | v1.0 — macOS application | FUTURE | SwiftUI frontend over the reusable engine; drag/drop, dashboard, progress, review, settings, library health, queues, and audits. |
@@ -1017,7 +1017,7 @@ VALIDATED. v0.8.2 is the current main and supersedes v0.6.2.1 as the project bas
 | Source Fusion | Kurina capability, not a separate app. Experimental integration proceeds on feature/source-fusion; Base video authoritative; donor video is timing bridge; validated main remains isolated until write acceptance. |
 | Timing repairs | Offset and linear drift may auto-correct; structural audio differences require review initially. |
 | Long-term UI | v0.5 separates domain/application behaviour from the terminal client; a future native SwiftUI interface must sit over the same reusable core. |
-| Validated architecture reference | Kurina v0.8.2 is current validated main (204 tests). v0.5.2.1 remains the historical modular-architecture regression landmark, not the current baseline. |
+| Validated architecture reference | Kurina v0.8.3 is current validated main (384 tests). v0.5.2.1 remains the historical modular-architecture regression landmark, not the current baseline. |
 | Naming identity | Provider/source identity remains intact for resolution, caches, stable IDs, and series ordering. Library-facing naming is a separate Kurina policy value and must not be silently replaced by provider titles. |
 | QC verdict | Completeness is separate from media QC. PASS / NEEDS WORK / CRITICAL summarise present-file quality and normalisation; internal processing states remain distinct. |
 | v0.5 architecture | Validated architectural foundation: isolated MKV core, stable domain/application layers, SQLite state, persistent sessions, Scan → Assess → Plan → Execute → Verify orchestration, explicit episode-order handling, and thin CLI. |
@@ -1027,7 +1027,7 @@ VALIDATED. v0.8.2 is the current main and supersedes v0.6.2.1 as the project bas
 | Provider roles | TMDB primary for movie identity/metadata; TVDB primary for series identity, episodic metadata and order; local NFO/XML evidence only; IMDb/Wikidata may bridge/validate; no single global default provider. |
 | Yearless library naming | Remove only a trailing parenthesised year from the library-facing series name after identity resolution. Never weaken filename evidence by stripping it before resolution; existing outputs are fixed explicitly, not silently migrated. |
 | Source Fusion prototype status | Timeline Compatibility Scanner validated read-only through 0.1.8; semantic/KRN analysis validated read-only through v0.2.2 (19/19). Same-episode identity and timeline transplantability remain separate gates; write path is not yet validated. |
-| Current validated Main Build | v0.8.2. Clean packaged validation: 204 tests plus compile/profile/launcher/ZIP checks; protected remux machinery preserved. |
+| Current validated Main Build | v0.8.3. Clean packaged validation: 384 tests plus compile/profile/launcher/ZIP checks; protected remux machinery preserved. |
 | Discovery model | Collection-first Discovery Manifest and one shared batch grammar. Downstream workflows reuse the same parsed evidence rather than reparsing independently. |
 | Resolution model | Evidence, Hypothesis, RiskFlag, Resolution, Confidence, and ResolutionAction are first-class. Material contradictions drive explicit AUTO / ASK / BLOCK outcomes. |
 | Media-kind/entity identity | Series/Movie kind is evidence-backed; provider numeric IDs are entity-aware; ambiguous namespaces require choice; a resolved entity may reroute the whole target. |
@@ -1116,6 +1116,8 @@ The namespace below is the approved semantic target for canonical ASS organisati
 | KRN.ED.Translation | Ending song translation layer (e.g. English or French according to track language). |
 
 ## v0.8.3 identity and content resolution requirements
+
+Final release. Native acceptance covered Omega (97/97), Lost Canvas (26/26) and naming. The original selection governs batch integrity even when assessment covers a larger managed series.
 
 The first milestone covers 3A–3C. Discover the complete selection before
 classification. Interpret evidence at the collection, season, release and file

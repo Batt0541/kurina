@@ -339,7 +339,7 @@ The protected remux execution core remains downstream and unchanged.
 ## v0.8.3 resolution flow
 
 See the [baseline audit](IDENTITY_AUDIT_v0.8.3.md) for reproduction limits.
-3A–3H are implemented in v0.8.3-rc1. Native real-media acceptance is pending.
+The final v0.8.3 release includes 3A–3H. Native acceptance passed. The managed-series assessment and the current batch ledger have distinct scopes. Clearer count labels are deferred to v0.8.4.
 
 1. Discovery snapshots paths before profile filtering. Media observations
    remain available even when no grammar matches. Group by parent directory,
@@ -425,6 +425,23 @@ The runtime reopens installed outputs, checks the existing validation
 contract and compares ordered codecs and channel counts. Already-compliant
 items also need readback. The report separates queue execution from verified
 coverage and lists per-season totals, file outcomes and stream decisions.
+
+### RC2 decision and outcome boundaries
+
+A grouped ordinal can denote a local collection. Provider season labels,
+contiguous ranges and complete episode sets must corroborate it. Competing
+destinations require one batch confirmation. Assessment Fix carries forward
+the selected mapping. Folder numbering alone cannot establish a TV season.
+
+Each authorised observation carries a session decision bound to the episode,
+policy, scope and candidate signatures with multiplicity. Rebuilds replay
+compatible choices. Managed readback checks the authorised set projected
+through the existing target metadata rules, independently of local IDs.
+Manifest records are audit evidence. They grant no authority to another run.
+
+RunOutcome connects the integrity report, CLI, session and action history.
+Output checks and editorial review have separate results. Extracting wider
+workflow orchestration from the runtime adapter remains post-v0.8.3 work.
 
 ## Release numbering reconciliation
 

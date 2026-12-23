@@ -6,9 +6,9 @@ The current development line is **v0.8.x**, where Kurina is moving from accumula
 
 ## Current release
 
-**v0.8.2 — Discovery & Matching Pipeline**
+**v0.8.3 — Identity and Content Resolution (final)**
 
-The v0.8.2 line adds collection-first discovery: Kurina inventories the selected folder, learns repeated filename grammar across the batch, resolves media kind and provider identity, maps episode identity from shared observations, and only then performs deeper stream analysis and remux planning.
+Kurina reconciles release numbering with provider episodes, preserves track decisions from Assessment through Remux and verifies results against the original selection. Review the [changelog](Changelogs/CHANGELOG%20v0.8.3.txt) for naming changes and limitations.
 
 ## Core principles
 
@@ -48,16 +48,8 @@ See:
 
 ## Tests
 
-The latest packaged v0.8.2 build records **204 automated tests** passing. Historical release-specific validation files are retained under `Docs/`.
+The v0.8.3 package passed **384 automated tests**. See the [native acceptance record](Docs/ACCEPTANCE%20v0.8.3.md) and [test plan](Docs/TEST%20PLAN.md). Historical release-specific validation files are retained under `Docs/`.
 
 ## Licence
 
 No open-source licence has been selected for Kurina yet. A `LICENSE` file should be added before treating the repository as an open-source distribution.
-
-### Kurina v0.8.3-rc1 (unreleased)
-
-Phases 3A–3H are implemented. Synthetic acceptance is complete. Native
-real-media acceptance is pending. Follow the [macOS acceptance guide](Docs/ACCEPTANCE%20v0.8.3.md).
-See the [identity audit](Docs/IDENTITY_AUDIT_v0.8.3.md) and [test matrix](Docs/TEST%20PLAN.md).
-Final integrity covers the original selection, including files outside
-Assessment Fix. Unknown streams require a decision even after successful remux.
