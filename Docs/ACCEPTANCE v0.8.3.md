@@ -110,3 +110,9 @@ Use separate fresh destinations and preserve the original media. Record the chos
 2. Assess Lost Canvas. Confirm both groups start at 01 and map to S07 and S08 with 13 each. The canonical folders should require no translation. Check all 26 identities.
 3. Check a second-group subset and a missing ordinal. Verify that 53 remains S10E02. Stop on unclear scope, conflicting titles or an incorrect destination. Preserve the review reason and provider labels.
 4. After confirming a correct mapping, check the same-session Remux handoff, final selection denominator, track decisions, output validation and source immutability. Repeat the earlier release and collection controls. Synthetic tests cannot establish native acceptance.
+
+## Native provider window retest
+
+Use the original cache with weak season labels. Record the selected series, provider order, regular season lengths and candidate ranges. Assess the original Omega release folders and existing Season 09/10 copies independently. Inspect PROVIDER WINDOW SEARCH and check the actual titles at positions 1, 51, 52 and 97. Expect one proposal covering 97/97 and no whole-series fallback. If alternatives tie, preserve the report and stop before writing.
+
+Approve only a verified range. Confirm the same-session Remux handoff reuses the decision, then verify all 97 outputs against the original selection, track policy and source immutability. Repeat the Lost Canvas reset and earlier release controls. Native acceptance remains pending.

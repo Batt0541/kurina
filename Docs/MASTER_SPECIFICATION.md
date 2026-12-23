@@ -1181,3 +1181,12 @@ A structural season identifies source grouping but does not prove that the episo
 A numeric sequence starting at 1 does not prove that it begins at provider series episode 1.
 
 Test repeated numbering against individual release seasons and continuous numbering against the identified collection. Preserve observed positions through gaps. Require independent scope evidence and a single supported mapping before asking for batch approval. Conflicting or ambiguous offsets require review. Keep specials separate and retain every selected file in the ledger.
+
+## Provider window discovery
+
+Series identity → source scope → source numbering mode → candidate provider window → scoped sequence identity → canonical episode identity.
+
+Provider season labels are supporting evidence for scope, not a prerequisite for discovering a canonical provider window.
+Total episode count may strongly corroborate a provider window, but count equality alone cannot establish identity.
+
+Compare contiguous regular seasons in the selected order. A continuous release may span different boundaries or a different number of seasons. Respect reset numbering within each group. Preserve original ordinals across omissions. Require review when competing windows, missing anchors or conflicting evidence prevent a unique proposal. Confirm a material translation once per stable assessment.

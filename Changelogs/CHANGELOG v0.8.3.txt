@@ -29,3 +29,7 @@ Episode order reconciliation (unreleased)
 Scoped numbering (unreleased)
 - Recognise embedded release-season tokens and distinguish season resets from continuous subseries ordinals.
 - Preview confirmed collection boundaries, retain source numbering through gaps and request review for ambiguous offsets.
+
+Provider window discovery (unreleased)
+- Discover contiguous regular seasons for scoped releases even when cached labels are generic.
+- Preserve episode ordinals across differing group boundaries and explain competing windows before processing.

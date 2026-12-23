@@ -431,3 +431,9 @@ Episode identity reads bounded Sxx tokens inside release folders. The prefix sup
 NumberingScope records the name, mode, observed group ranges and provider lengths on the existing OrderDecision. Material changes use the same one-time preview, session evidence checks and canonical verification as explicit release translation. Unchanged literal mappings need no approval. Named flat subsets without structural anchors require review. Genuine series-root ordinals retain their existing path.
 
 An exact recognised title following a leading ordinal can contradict a proposed destination. Unmatched translated titles supply no negative evidence. There is no fuzzy translation or new provider request. Missing or ambiguous collection labels can leave a release unresolved.
+
+## Structural provider windows
+
+When season labels are absent or insufficient, scoped_order searches adjacent regular seasons with complete episode numbering. A partial matching label constrains the search. The resolver requires a collection cue, consecutive source groups and a compatible span. Continuous ordinals index the window directly. Reset groups must match individual season lengths. Whole-series position one cannot substitute for an unanchored collection.
+
+Structural discovery requires a start at one and allows one internal omission in a continuous span. Sparse or partial selections need independent scope evidence such as matching cached season labels. Recognised conflicting episode titles reject a window. Canonical folder numbers can distinguish otherwise compatible windows. Equal alternatives stay unresolved and appear in the report. Provider ID checks and the existing decision context still apply. The selected cache supplies episode identities and titles. No date inference or new metadata calls are used.

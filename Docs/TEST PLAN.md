@@ -418,3 +418,7 @@ Run `python -m pytest tests/test_episode_order.py`. Exercise 114 synthetic files
 ## Scoped release numbering
 
 Run `python -m pytest tests/test_scoped_order.py`. Use a valid 100-episode series prefix as a false-positive control. Verify both embedded and canonical Omega groups through the 51/52 boundary, a different provider split, Lost Canvas resets and canonical 7/8. Check partial ranges, gaps, duplicates, explicit and structural specials, conflicting titles, unavailable IDs, ambiguous labels and changed confirmation context. Retain the original 114-file release, Hades, DBGT and explicit S02 controls.
+
+## Provider window controls
+
+Run `python -m pytest tests/test_provider_windows.py`. Check generic and absent labels, a partial label, 97 mapped episodes through synthetic readback, duplicate candidate spans, canonical-folder and title tie breaks, different group counts, season resets, specials exclusion, holes and unanchored subsets. Verify refusal and confirmation reuse. A valid whole-series prefix or exact count alone must never authorise a scoped mapping.

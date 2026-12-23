@@ -39,6 +39,7 @@ class OrderDecision:
     reason: str = ""
     state: str = "unresolved"
     scope: Optional[NumberingScope] = None
+    window_search: tuple = ()
 
     def scope_lines(self):
         if not self.scope:
@@ -74,6 +75,8 @@ class OrderDecision:
         lines = ["NUMBERING SCHEME", *self.scope_lines(), f"Release-specific season numbering → TheTVDB {self.order}",
                  f"Translation: {self.state} · {self.reason}",
                  f"Selected regular episodes: {len(self.sources)} · mapped: {mapped} · unresolved: {len(self.sources)-mapped}"]
+        if self.window_search:
+            lines.extend(("PROVIDER WINDOW SEARCH", *self.window_search))
         if self.confirmed:
             lines.extend(row.describe() for row in self.coordinates.values())
         return lines
